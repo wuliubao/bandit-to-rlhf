@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>从多臂老虎机到 RLHF</title>
+<meta name="description" content="一套用 three.js 做的强化学习交互课：从多臂老虎机出发，每一层只多一两个零件，一路到 RLHF、DPO 和 GRPO。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=Noto+Sans+SC:wght@400;600;900&family=Sofia+Sans+Condensed:wght@800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#060A14;--band:#0A1222;--bd:#1E293B;--ink:#E2E8F0;--mute:#94A3B8;--dim:#475569;--acc:#00F2A9;--pos:#38BDF8}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Instrument Sans","Noto Sans SC",system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}
+.band{padding-block:clamp(32px,5vw,72px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1240px;margin:0 auto}
+.hero .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(24px,4vw,56px);align-items:center}
+h1{font:900 clamp(34px,5vw,52px)/1.08 "Noto Sans SC",sans-serif;margin:0 0 18px;letter-spacing:-.01em}
+.lead{color:var(--mute);font-size:17px;max-width:34em;margin:0 0 28px}
+.btns{display:flex;flex-wrap:wrap;gap:12px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:10px;border:1px solid var(--bd);text-decoration:none;font-weight:600}
+.btn.p{background:var(--acc);color:#04120D;border-color:var(--acc)}
+.btn:focus-visible,.row:focus-visible,svg a:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+svg{width:100%;height:auto;display:block}
+svg text{font:600 13px "Noto Sans SC",sans-serif}
+svg a circle{transition:fill-opacity .2s}
+svg a:hover circle{fill-opacity:.45}
+.list{background:var(--band);border-top:1px solid var(--bd)}
+h2{font:600 22px/1.3 "Noto Sans SC",sans-serif;margin:0 0 20px}
+h3{margin:26px 0 10px;font-size:13px;font-weight:600;letter-spacing:.12em;color:var(--mute)}
+h3:first-of-type{margin-top:0}
+.rows{display:grid;gap:10px}
+.row{display:grid;grid-template-columns:5.2em minmax(0,1fr) auto;gap:18px;align-items:center;padding:16px 20px;border:1px solid var(--bd);border-radius:12px;text-decoration:none;background:rgba(255,255,255,.015)}
+a.row:hover{border-color:var(--c)}
+.n{font:800 30px/1 "Sofia Sans Condensed","Noto Sans SC",sans-serif;color:var(--c);white-space:nowrap}
+.n small{font-size:14px;font-family:"Noto Sans SC",sans-serif;font-weight:600}
+.soon .n{color:var(--dim)}
+.t{font-weight:600;font-size:17px}
+.soon .t{color:var(--mute)}
+.d{color:var(--mute);font-size:15px}
+.d em{font-style:normal;color:#64748B}
+.go{color:var(--c);font-weight:600;white-space:nowrap}
+.soon .go{color:var(--dim);font-weight:400}
+.foot{color:var(--mute);font-size:15px}
+.foot p{margin:0 0 8px}
+code{font-size:14px;background:var(--band);padding:2px 6px;border-radius:6px;overflow-wrap:anywhere}
+@media(max-width:860px){.hero .in{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.row{grid-template-columns:4.2em minmax(0,1fr);padding:14px}.go{display:none}.n{font-size:24px}}
+@media(prefers-reduced-motion:reduce){svg a circle{transition:none}}
+</style>
+</head>
+<body>
+<section class="band hero">
+  <div class="in">
+    <div>
+      <h1>从多臂老虎机<br>到 RLHF</h1>
+      <p class="lead">一套用 three.js 做的强化学习交互课。从 5 台老虎机出发，每一层只多一两个零件：先一步决策，再一串决策；先学每个动作值多少，再直接学选每个动作的概率，最后用到大语言模型上。</p>
+      <div class="btns">
+        <a class="btn p" href="layer0-bandit.html">从第0层开始</a>
+        <a class="btn" href="https://github.com/wuliubao/bandit-to-rlhf/blob/main/docs/plan.md">教学方案</a>
+      </div>
+    </div>
+    <svg id="map" viewBox="0 0 400 330" role="img" aria-label="路线图：基础 5 层，接着价值线 3 层、策略线 4 层，最后大模型 2 层和汇总层，已做好的是第0层和第1层"></svg>
+  </div>
+</section>
+<section class="band list">
+  <div class="in">
+    <h2>路线</h2>
+    <div id="rows"></div>
+  </div>
+</section>
+<section class="band foot">
+  <div class="in">
+    <p>排法参照极客时间《强化学习快速入门与实战》和强化学习 3D 实验台，每一行后面的数字是对应的讲次。灰色的还没做。</p>
+    <p>环境用 <a href="https://github.com/wuliubao/skills/tree/main/plugins/mvworld">mvworld</a> 组件库（借纪念碑谷的造型），计算用 <a href="https://github.com/wuliubao/skills/tree/main/plugins/nnviz">nnviz</a> 组件库，和<a href="https://wuliubao.github.io/kxb-to-transformer/">从 y = kx + b 到 Transformer</a> 是同一套风格。</p>
+    <p>源码：<a href="https://github.com/wuliubao/bandit-to-rlhf">github.com/wuliubao/bandit-to-rlhf</a>。本地运行用 <code>python3 -m http.server</code>，双击 HTML 文件也能看。</p>
+  </div>
+</section>
+<script>
+{
+const C={base:'#F0F9FF',val:'#38BDF8',pol:'#A78BFA',llm:'#00F2A9',sum:'#E2E8F0',side:'#F97316'};
+const G=[
+ ['基础：从一步决策到一串决策','base',[
+  ['0','多臂老虎机','layer0-bandit.html','Q ← Q + α(r − Q)，ε-贪心，后悔值；5 座岛，绿色小球跳来跳去。','05'],
+  ['1','更聪明的探索：UCB 和汤普森采样','layer1-explore.html','给拉得少的加分；给每台一条信念曲线，各抽一个数取最大。三种方法比后悔值。','05'],
+  ['2','一串决策：MDP 和回报','','状态、转移、折扣 γ，G = r₁ + γr₂ + γ²r₃ + …，一条石板走廊。','01'],
+  ['3','知道规则就能算：动态规划','','策略评估、价值迭代，网格石板世界。','01、04'],
+  ['4','不知道规则就去试：蒙特卡洛和 TD','','整局取平均 vs 每步自举，TD 误差 δ。','02、04']]],
+ ['价值线：从 Q 表到神经网络','val',[
+  ['5','Q-learning 和 SARSA','','目标 r + γ·max Q(s′)，每格四根 Q 小柱，悬崖边的石板路。','02'],
+  ['6','表存不下：线性近似','','Q(s,·) = Wφ(s) + b，更新是外积 αδφᵀ。','02'],
+  ['7','DQN','','网络、经验回放、目标网络，再加 Double 和 Dueling。','02、06']]],
+ ['策略线：直接学策略','pol',[
+  ['8','REINFORCE','','softmax 策略，∇log π · G。','07'],
+  ['9','基线、优势和 Actor-Critic','','A = r + γV(s′) − V(s)，GAE 的 λ。','03、08'],
+  ['10','旧数据再用：重要性采样和 TRPO','','概率比 π新 / π旧，KL 信任域。','09、10'],
+  ['11','PPO','','把概率比裁剪到 1 ± ε，小车立杆。','11']]],
+ ['大模型时代','llm',[
+  ['12','RLHF','','有监督微调 → 奖励模型 → PPO 加 KL，微调那个唐诗 Transformer。','13'],
+  ['13','DPO 和 GRPO','','不要奖励模型（成对偏好），不要价值网络（组内比较）。','11、12'],
+  ['汇总','算法地图','','两条主线怎样一步步修上一步的毛病，加一张选型图。','全课']]],
+ ['支线：现实里的难题','side',[
+  ['支线','MCTS','','有模型时往前搜：选择、扩展、模拟、回溯。接在第3层后面。','04'],
+  ['支线','连续动作：DDPG','','确定性策略，沿 Q 对动作的梯度走，两关节机械臂。接在第9层后面。','15、21'],
+  ['支线','模仿学习和逆向 RL','','行为克隆、DAgger、从专家示范反推奖励。接在第7层后面。','14'],
+  ['支线','离线 RL：BCQ 和 CQL','','只用旧数据，压住数据外动作的 Q 值。接在第7层后面。','16–18']]]
+];
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+document.getElementById('rows').innerHTML=G.map(([h,k,L])=>`<h3>${h}</h3><div class="rows">`+L.map(([n,t,href,d,lec])=>{
+  const num=/^\d/.test(n)?n:`<small>${n}</small>`,label=/^\d/.test(n)?`第${n}层 · ${t}`:t,body=`<span class="n">${num}</span><span><span class="t">${esc(label)}</span><br><span class="d">${esc(d)} <em>第 ${lec} 讲</em></span></span>`;
+  return href?`<a class="row" href="${href}" style="--c:${C[k]}">${body}<span class="go">打开 →</span></a>`:`<div class="row soon" style="--c:${C[k]}">${body}<span class="go">还没做</span></div>`}).join('')+'</div>').join('');
+// 路线图：一条蛇形路线，每层一个圆点，做好的实心、能点
+const nodes=[];G.slice(0,4).forEach(([,k,L],gi)=>L.forEach(([n,t,href])=>nodes.push({n,t,href,c:C[k],g:gi})));
+const rowsOf=[[0,1,2,3,4],[5,6,7],[8,9,10,11],[12,13,14]],Y=[46,126,206,286];
+let svg='',pts=[];
+rowsOf.forEach((ids,r)=>{const w=ids.length,x0=48,x1=352;ids.forEach((id,j)=>{const t=w>1?j/(w-1):.5,x=r%2?x1-(x1-x0)*t:x0+(x1-x0)*t;nodes[id].x=x;nodes[id].y=Y[r];pts.push([x,Y[r]])})});
+svg+=`<polyline points="${pts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="#1E293B" stroke-width="3" stroke-linejoin="round"/>`;
+const done=nodes.filter(d=>d.href).map(d=>[d.x,d.y]);if(done.length>1)svg+=`<polyline points="${done.map(p=>p.join(',')).join(' ')}" fill="none" stroke="#00F2A9" stroke-width="3"/>`;
+['基础','价值线','策略线','大模型'].forEach((s,r)=>{svg+=`<text x="200" y="${Y[r]-24}" text-anchor="middle" fill="${[C.base,C.val,C.pol,C.llm][r]}" fill-opacity=".8">${s}</text>`});
+nodes.forEach(d=>{const lab=/^\d/.test(d.n)?d.n:'汇',dot=`<circle cx="${d.x}" cy="${d.y}" r="15" fill="#060A14"/><circle cx="${d.x}" cy="${d.y}" r="15" fill="${d.c}" fill-opacity="${d.href?.28:.04}" stroke="${d.c}" stroke-opacity="${d.href?1:.45}" stroke-width="1.5"/><text x="${d.x}" y="${d.y+4.5}" text-anchor="middle" fill="${d.href?d.c:'#64748B'}">${lab}</text>`;
+  svg+=d.href?`<a href="${d.href}" aria-label="第${d.n}层 ${esc(d.t)}">${dot}</a>`:`<g>${dot}</g>`});
+document.getElementById('map').innerHTML=svg;
+}
+</script>
+</body>
+</html>

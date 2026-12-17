@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>强化学习 第0层 多臂老虎机</title>
+<meta name="claude:search" content="强化学习第0层多臂老虎机的混合风格版本：左边借纪念碑谷造型的悬浮石岛、老虎机、半透明石柱表示真实均值、小球智能体在台阶连起来的小岛间跳来跳去；右边沿用深色科幻风 nnviz 方块墙、连线和粒子表示奖励、误差、估计 Q 和 ε-贪心策略。可以单步拉、连续拉、调 ε 和步长、乐观初始值、机器互换，看平均奖励曲线和后悔值。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=JetBrains+Mono:wght@400&family=Noto+Sans+SC:wght@400;600;900&family=Sofia+Sans+Condensed:wght@800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="nnviz/nnviz.css">
+<style>
+.seg{margin-top:10px}
+.fx math{font-size:15px}
+.lb.lp{color:#7DD3FC;font-weight:600;font-size:14px}
+.inset svg text{font:10px "Instrument Sans",system-ui,sans-serif}
+.key i.dot{border-radius:50%}
+.vs{display:inline-block;margin-top:10px;font-size:14px;color:var(--mute)}
+.vs a{color:var(--acc)}
+.route{margin-top:clamp(28px,4vw,48px)}
+.route>p{color:var(--mute);margin:0 0 16px;max-width:72ch}
+.crs .soon b{color:#475569}
+.crs span a{display:inline;padding:0;border:0;border-radius:0;background:none;color:var(--acc);text-decoration:none;white-space:nowrap}
+.crs span a:hover{text-decoration:underline}
+.crs i{font-style:normal;color:var(--ink)}
+.crs em{font-style:normal;color:#64748B}
+.crs h3{margin:14px 0 0;font-size:13px;font-weight:600;letter-spacing:.12em;color:var(--mute)}
+.crs h3:first-child{margin-top:0}
+.crs a,.crs p{grid-template-columns:5.2em minmax(0,1fr)}
+.crs b{white-space:nowrap}
+.crs span a{white-space:normal}
+@media (max-width:520px){.crs a,.crs p{grid-template-columns:4.3em minmax(0,1fr);gap:10px;padding:10px 12px}.crs b{font-size:18px}}
+</style>
+</head>
+<body>
+<header class="band"><div class="in">
+<h1>第0层：多臂老虎机</h1>
+<p>强化学习最小的雏形：5 台老虎机，一个问题——哪台最好？左边悬浮的小岛是环境，每座岛上一台机器，绿色小球是智能体，跳到哪座岛就拉哪台；右边的方块墙是它脑子里的计算：记下奖励，用 Q ← Q + α(r − Q) 估计每台机器，再决定下一次去哪座岛。</p>
+<p class="vs">混合风格：环境用 <a href="https://github.com/wuliubao/skills/tree/main/plugins/mvworld">mvworld 组件库</a>（借纪念碑谷的造型），计算沿用 <a href="https://github.com/wuliubao/skills/tree/main/plugins/nnviz">nnviz</a>。</p>
+</div></header>
+
+<section class="band main"><div class="in">
+<div class="viz">
+  <div class="stage" id="stage"><div class="load" id="load">正在加载 3D 视图…</div><div class="inset" id="inset" hidden><p>最近 50 次的平均奖励（虚线是 μ*）</p><svg id="insetSvg" viewBox="0 0 240 110" role="img" aria-label="平均奖励曲线"></svg></div></div>
+  <div class="bar">
+    <button type="button" id="prev">← 上一步</button>
+    <button type="button" id="play" class="pri">播放讲解</button>
+    <button type="button" id="next">下一步 →</button>
+    <button type="button" id="ov">总览</button>
+    <div class="dots" id="dots"></div>
+  </div>
+  <p class="key"><i class="dot" style="background:var(--acc)"></i>智能体 · 半透明石柱是真实均值，智能体看不到。<i style="background:var(--pos)"></i>正数 <i style="background:var(--neg)"></i>负数，越亮、越高、越厚绝对值越大；<i style="background:var(--ice)"></i>概率只有大小。粒子：<i style="background:var(--fwd)"></i>前向计算 <i style="background:var(--res)"></i>更新估计</p>
+  <div class="ctrl">
+    <div class="rd"><div class="big"><span>平均奖励</span><output id="rAvg">0</output></div><div><span>拉了几次</span><output id="rT">0</output></div><div><span>拉中最好那台</span><output id="rBest">0</output></div><div><span>后悔值</span><output id="rReg">0</output></div></div>
+    <div>
+      <label class="row" for="sEps"><span class="sym">ε</span><input type="range" id="sEps" min="0" max="0.5" step="0.01" value="0.1" aria-label="探索概率 ε"><output id="vEps">0.10</output></label>
+      <div class="seg" role="group" aria-label="步长 α"><span>步长 α</span><button type="button" data-al="avg">1/n（取平均）</button><button type="button" data-al="c">0.1（常数）</button></div>
+      <div class="seg" role="group" aria-label="初始估计"><span>初始 Q₀</span><button type="button" data-q0="0">0</button><button type="button" data-q0="5">+5（乐观）</button></div>
+      <div class="seg" role="group" aria-label="机器会不会变"><span>机器</span><button type="button" data-sw="0">一直不变</button><button type="button" data-sw="1">第 300 次互换</button></div>
+    </div>
+    <div>
+      <div class="btns"><button type="button" class="pri" id="bTrain">连续拉</button><button type="button" id="bPull">拉一次</button><button type="button" id="bReset">重新开始</button><button type="button" id="bNew">换一组机器</button></div>
+      <div class="seg" role="group" aria-label="连续拉的速度"><span>速度</span><button type="button" data-sp="slow">慢</button><button type="button" data-sp="fast">快</button></div>
+      <p class="status" id="status"></p>
+      <p class="cnt" style="margin:0 0 6px">聚焦一台机器，其余压暗</p>
+      <div class="chips" id="chips" role="group" aria-label="聚焦机器"></div>
+    </div>
+  </div>
+  <div class="code">
+    <div class="ch"><b>代码</b><span>NumPy 版本，高亮的是这一步对应的行，注释里是最近一次拉的数值</span></div>
+    <pre id="code" aria-label="ε-贪心多臂老虎机的 Python 代码"></pre>
+  </div>
+</div>
+<aside class="panel">
+  <div class="cnt" id="cnt">总览</div>
+  <h2 id="st">全程总览</h2>
+  <p id="sd"></p>
+  <div class="fx" id="sf"></div>
+  <div id="sb"></div>
+  <p class="fw" id="fw"></p>
+</aside>
+</div></section>
+
+<section class="band flow"><div class="in">
+<div class="cols2">
+<div>
+  <h2>三个小实验</h2>
+  <ol class="tries">
+    <li><span><b>纯贪心会卡住</b>ε = 0。某台机器头一次运气好，Q 就一直最高，真正最好的 4 号一次都没被拉过。看小球一直待在同一座岛上，「拉中最好那台」停在 0%。</span><button type="button" data-try="greedy">设好这个场景</button></li>
+    <li><span><b>乐观初始值</b>还是 ε = 0，但 Q₀ = +5、α = 0.1。每台机器一开始都被高估，拉一次就“失望”，于是小球挨个岛去试：不靠随机也能探索。</span><button type="button" data-try="opt">设好这个场景</button></li>
+    <li><span><b>机器偷偷变了</b>第 300 次时最好和最差两台互换，看石柱一高一低对调。α = 1/n 的估计越来越迟钝：曲线掉下去要好几百次才爬起来，也回不到原来的高度。再把 α 换成 0.1，按「重新开始」比一比。</span><button type="button" data-try="swap">设好这个场景</button></li>
+  </ol>
+  <p class="note">「重新开始」每次用同一串随机数，所以改一个设置再跑，比的就只是这个设置。</p>
+</div>
+<div>
+  <h2>这些零件后面去哪了</h2>
+  <div class="parts">
+    <div><b>小岛和小球</b><span>第2层起的走廊、石板世界都用这套造型：岛是状态，小球是智能体，台阶是动作。</span></div>
+    <div><b>石柱高度</b><span>第2到第5层用它画价值 V(s)、Q(s, a)：一眼看出哪里最值钱。</span></div>
+    <div><b>Q ← Q + αδ</b><span>第4层把目标换成 r + γ·V(s′)，就是 TD；第5层换成 r + γ·max Q(s′)，就是 Q-learning；第6、7层变成用梯度下降更新 W 和网络参数。</span></div>
+    <div><b>误差 δ</b><span>第4层叫 TD 误差；第9层变成优势 A：这个动作比平常好多少。</span></div>
+    <div><b>ε-贪心</b><span>第1层换成 UCB 和汤普森采样比一比；第5层的 Q 表、第7层的 DQN 还靠它探索；第8层起换成 softmax 策略。</span></div>
+  </div>
+</div>
+</div>
+<div class="route">
+  <h2>强化学习这条线</h2>
+  <p>按强化学习自己的脉络排，参照《强化学习快速入门与实战》和 3D 实验台：先一步决策，再一串决策；先价值方法，再策略方法，最后到大模型。每一层只多一两个零件。</p>
+  <div class="crs">
+    <h3>基础：从一步决策到一串决策</h3>
+    <p class="here"><b>第0层</b><span><i>多臂老虎机</i>：Q ← Q + α(r − Q)，ε-贪心，5 座岛（这一页）。<em>第 05 讲。</em></span></p>
+    <a href="layer1-explore.html"><b>第1层</b><span><i>更聪明的探索：UCB 和汤普森采样</i>：不确定性加分、钟形信念和抽样，同一排岛，比谁的后悔值涨得慢。<em>第 05 讲 · 实验台「汤普森采样」。</em></span></a>
+    <p class="soon"><b>第2层</b><span><i>一串决策：MDP 和回报</i>：状态、转移、折扣 γ，G = r₁ + γr₂ + γ²r₃ + …，一条石板走廊。<em>第 01 讲。</em></span></p>
+    <p class="soon"><b>第3层</b><span><i>知道规则就能算：动态规划</i>：策略评估、价值迭代，4 × 5 石板世界。<em>第 01、04 讲。</em></span></p>
+    <p class="soon"><b>第4层</b><span><i>不知道规则就去试：蒙特卡洛和 TD</i>：整局取平均 vs 每步自举，TD 误差 δ，走廊上的随机游走。<em>第 02、04 讲。</em></span></p>
+    <h3>价值线：从 Q 表到神经网络</h3>
+    <p class="soon"><b>第5层</b><span><i>Q-learning 和 SARSA</i>：目标 r + γ·max Q(s′)，每格四根 Q 小柱，悬崖边的石板路。<em>第 02 讲 · 实验台「Q-learning 石柱」。</em></span></p>
+    <p class="soon"><b>第6层</b><span><i>表存不下：线性近似</i>：Q(s,·) = Wφ(s) + b，更新是外积 αδφᵀ。<em>第 02 讲。</em></span></p>
+    <p class="soon"><b>第7层</b><span><i>DQN</i>：网络、经验回放、目标网络，再加 Double 和 Dueling。<em>第 02、06 讲 · 实验台「DQN 神经网络」。</em></span></p>
+    <h3>策略线：直接学策略</h3>
+    <p class="soon"><b>第8层</b><span><i>REINFORCE</i>：softmax 策略，∇log π · G，按回报加权的交叉熵。<em>第 07 讲。</em></span></p>
+    <p class="soon"><b>第9层</b><span><i>基线、优势和 Actor-Critic</i>：A = r + γV(s′) − V(s)，GAE 的 λ。<em>第 03、08 讲。</em></span></p>
+    <p class="soon"><b>第10层</b><span><i>旧数据再用：重要性采样和 TRPO</i>：概率比 π新 / π旧，KL 信任域。<em>第 09、10 讲。</em></span></p>
+    <p class="soon"><b>第11层</b><span><i>PPO</i>：把概率比裁剪到 1 ± ε，小车立杆。<em>第 11 讲 · 实验台「PPO 裁剪曲面」。</em></span></p>
+    <h3>大模型时代</h3>
+    <p class="soon"><b>第12层</b><span><i>RLHF</i>：有监督微调 → 奖励模型 → PPO 加 KL，微调那个唐诗 Transformer。<em>第 13 讲。</em></span></p>
+    <p class="soon"><b>第13层</b><span><i>DPO 和 GRPO</i>：不要奖励模型（成对偏好），不要价值网络（组内比较）。<em>第 11、12 讲。</em></span></p>
+    <p class="soon"><b>汇总层</b><span><i>算法地图</i>：两条主线怎样一步步修上一步的毛病，加一张选型图：动作连续吗、能试错吗、奖励从哪来。<em>全课 · 算法选型速查。</em></span></p>
+    <h3>支线：现实里的难题（可以穿插着做）</h3>
+    <p class="soon"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯。<em>第 04 讲，接在第3层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>连续动作：DDPG</i>：确定性策略，沿 Q 对动作的梯度走，两关节机械臂。<em>第 15、21 讲，接在第9层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>模仿学习和逆向 RL</i>：行为克隆、DAgger、从专家示范反推奖励。<em>第 14 讲，接在第7层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只用旧数据，压住数据外动作的 Q 值。<em>第 16–18 讲，接在第7层后面。</em></span></p>
+  </div>
+</div>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="nnviz/nnviz.js"></script>
+<script src="mvworld/mvworld.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const K=5,H=10,fmt=NV.fmt,tx=NV.tx,live=NV.live;
+const par=(v,d)=>v<0?`(${tx(v,d)})`:tx(v,d);
+
+/* ---------- 老虎机和智能体（和 ref/layer0.py 逐行对应，随机数用 NV.rng） ---------- */
+const cfg={eps:.1,alpha:'avg',q0:0,swap:false,seedE:1,seedA:2,speed:'fast'};
+const B={};
+const machines=seed=>{const r=NV.rng(seed);return [...Array(K)].map(()=>+NV.gauss(r).toFixed(2))};
+function reset(){
+  B.mu=B.mu0.slice();B.rE=NV.rng(cfg.seedE);B.rA=NV.rng(cfg.seedA);
+  B.Q=Array(K).fill(cfg.q0);B.N=Array(K).fill(0);B.hist=[...Array(K)].map(()=>[]);
+  B.t=0;B.total=0;B.regret=0;B.nBest=0;B.recent=[];B.ma=[];B.star=[];B.last=null;B.swapped=false;
+}
+const best=()=>{let b=0;for(let k=1;k<K;k++)if(B.mu[k]>B.mu[b])b=k;return b};
+const greedy=()=>{const m=Math.max(...B.Q);return B.Q.map((q,k)=>q===m?k:-1).filter(k=>k>=0)};
+const pi=()=>{const g=greedy();return B.Q.map((_,k)=>cfg.eps/K+(1-cfg.eps)*(g.includes(k)?1/g.length:0))};
+function pull(){
+  if(cfg.swap&&B.t===300){const b=best();let w=0;for(let k=1;k<K;k++)if(B.mu[k]<B.mu[w])w=k;[B.mu[b],B.mu[w]]=[B.mu[w],B.mu[b]];B.swapped=true}
+  let a,explore=false;
+  if(B.rA()<cfg.eps){a=Math.floor(B.rA()*K);explore=true}
+  else{const g=greedy();a=g.length>1?g[Math.floor(B.rA()*g.length)]:g[0]}
+  const mu=B.mu[a],r=mu+NV.gauss(B.rE);
+  B.N[a]++;const al=cfg.alpha==='avg'?1/B.N[a]:.1;
+  const qOld=B.Q[a],d=r-qOld;B.Q[a]+=al*d;
+  B.hist[a].push(r);if(B.hist[a].length>H)B.hist[a].shift();
+  const b=best();B.t++;B.total+=r;B.regret+=B.mu[b]-B.mu[a];if(a===b)B.nBest++;
+  B.recent.push(r);if(B.recent.length>50)B.recent.shift();
+  B.ma.push(B.recent.reduce((s,v)=>s+v,0)/B.recent.length);B.star.push(B.mu[b]);
+  B.last={a,r,mu,d,al,qOld,explore};
+}
+const Rgrid=()=>B.hist.map(h=>[...Array(H-h.length).fill(0),...h]);
+B.mu0=machines(20261217);reset();for(let i=0;i<30;i++)pull();
+window.RL0={B,cfg,pull,reset,pi,greedy};   // 方便在控制台里做实验
+
+let focus=null,cur=0,S=null,training=false,runTo=Infinity,timers=[];
+const P={},LK={},nLab=[];
+
+/* ---------- 步骤 ---------- */
+const ALL=['env','mu','R','d','Q','pi','loop'],EVERY=['env','R','d','Q','pi','loop'];
+const A=()=>focus!==null?focus:B.last?B.last.a:best();
+const STEPS=[
+{t:'全程总览',all:1,code:[],
+ d:'左边是环境：5 座悬浮小岛，每座上一台老虎机，每台平均吐多少钱不一样，但智能体（绿色小球）看不到。右边是它脑子里的计算：记下拉到的奖励，估计每台机器（Q），再决定下一次跳到哪座岛。拉现在看起来最好的，还是去试试别的？这就是强化学习最小的样子。',
+ f:()=>['Q_a \\leftarrow Q_a + \\alpha\\,(r - Q_a)','a = \\begin{cases}\\arg\\max_k Q_k & \\text{概率 } 1-\\varepsilon\\\\ \\text{随便一台} & \\text{概率 } \\varepsilon\\end{cases}'],
+ fw:'这一页只有一个局面：小球去哪座岛都行，去了也不改变什么。第1层还在这排岛上，换两种更聪明的探索办法；第2层开始，小岛连成走廊，走一步就换一个状态，奖励也会推迟到来。'},
+{t:'5 座岛，5 台老虎机',show:['env','mu'],fo:['env'],code:[1],
+ d:'每座岛上一台老虎机，旁边那根半透明石柱是它真实的平均奖励 μ：越高绝对值越大，冰蓝是正，琥珀橙是负。石柱是半透明的，因为智能体看不到它，整页要做的就是在看不到的情况下找出最高的那根。',
+ f:()=>{const b=best();return [`\\mu = (${B.mu.map(v=>live(v)).join(',\\ ')})`,`\\mu^* = \\max_k \\mu_k = \\mu_{${b+1}} = ${live(B.mu[b])}`]},
+ fw:'石柱高度后面画的是“价值”：在一个状态下做一个动作，平均能拿多少奖励。第2到第5层的走廊和石板世界，每一格都会立一根。'},
+{t:'拉一次：奖励 r',show:['R'],fo:['env','R'],fl:['muR'],code:[10],pull:1,delay:1.6,
+ d:'小球跳到一座岛上拉一下，机器吐出奖励 r：真实均值加上一点随机噪声，所以同一台机器每次给的都不一样。奖励墙每一行对应一座岛，存它最近 10 次的奖励，新的从右边进来，旧的往左挤出去。',
+ f:()=>{const L=B.last;if(!L)return ['r = \\mu_a + \\text{噪声}'];const n=L.r-L.mu;
+   return [`r = \\mu_{${L.a+1}} + \\text{噪声}`,`r = ${tx(L.mu)} ${n<0?'-':'+'} ${fmt(Math.abs(n))} = ${live(L.r)}`]},
+ fw:'噪声是强化学习难的地方之一：一次好结果不代表这台机器好。第2层还会加上延迟：一串动作之后才知道好坏。'},
+{t:'估计 Q：取平均',show:['Q'],fo:['R','Q'],fl:['RQ'],code:[2,3,11],
+ d:'想知道一台机器好不好，最自然的办法是把它给过的奖励取平均，这个平均值叫 Q。拉得越多，Q 越接近看不到的 μ。墙上只摆最近 10 次，Q 用的是全部 n 次；Q 右边的 n 是拉过几次。',
+ f:()=>{const i=A();return [`Q_{${i+1}} = \\frac{r_1 + r_2 + \\cdots + r_n}{n}`,`Q_{${i+1}} = ${live(B.Q[i])},\\quad n = ${B.N[i]},\\quad \\mu_{${i+1}} = ${tx(B.mu[i])}`]},
+ fw:'Q 这个名字一直用到最后：第5层是一张 Q 表，第6层是 Wφ(s)，第7层是一个神经网络 Q(s, a; θ)。'},
+{t:'误差 δ 和增量更新',show:['d'],fo:['R','d','Q'],fl:['Rd','Qd','dQ'],code:[12,13,14],pull:1,delay:2.45,
+ d:'不用把奖励全存下来。新奖励来了，先算它比估计高多少：δ = r − Q，再把 Q 往它那边挪一小步 αδ。α = 1/n 时，挪完的结果和重新取平均一模一样。这其实就是一步梯度下降，损失是 ½(r − Q)²。',
+ f:()=>{const L=B.last;if(!L)return ['\\delta = r - Q_a'];const a=L.a+1;
+   return [`\\delta = r - Q_{${a}} = ${tx(L.r)} - ${par(L.qOld)} = ${live(L.d)}`,
+     `Q_{${a}} \\leftarrow Q_{${a}} + \\alpha\\,\\delta,\\quad \\alpha = ${cfg.alpha==='avg'?`\\tfrac{1}{n} = ${live(L.al,3)}`:live(L.al)}`,
+     `Q_{${a}} = ${tx(L.qOld)} + ${tx(L.al,3)} \\times ${par(L.d)} = ${live(L.qOld+L.al*L.d)}`,
+     '\\alpha\\,\\delta = -\\alpha\\,\\frac{\\partial}{\\partial Q}\\,\\tfrac12\\,(r - Q)^2']},
+ fw:'“往目标挪一点”会一路用下去：第4层把目标换成 r + γ·V(s′)，第5层换成 r + γ·max Q(s′)，第6、7层改成用梯度更新网络参数。'},
+{t:'贪心：拉估计最高的',show:['pi'],fo:['Q','pi'],fl:['Qpi'],code:[8,9],
+ d:'有了估计，最省事的选法是每次都拉 Q 最高的那台，叫“贪心”。问题是 Q 可能估错：好机器如果头几次运气差，Q 偏低，小球就再也不会去那座岛了。',
+ f:()=>{const g=greedy(),b=best();return [`a = \\arg\\max_k Q_k = ${g.map(k=>live(k+1,0)).join(',\\ ')}`,`Q_{${g[0]+1}} = ${live(B.Q[g[0]])},\\quad \\text{真正最好的是 }\\mu_{${b+1}} = ${tx(B.mu[b])}`]},
+ fw:'argmax 到第5层还会出现在目标 max Q(s′) 里：它就是贝尔曼方程里的那个“非线性”。'},
+{t:'加一点探索：ε-贪心',show:['loop'],fo:EVERY,code:[4,6,7],pull:1,delay:.15,
+ d:'办法是偶尔不听 Q 的：以 ε 的概率随便挑一台，其余时候挑 Q 最高的。π 这一列就是每台被选中的概率。选中哪台，小球就跳到哪座岛上再拉一次，奖励进墙、Q 更新，整个循环转起来。',
+ f:()=>{const g=greedy()[0],p=pi();return [`\\pi_k = \\begin{cases}1-\\varepsilon+\\tfrac{\\varepsilon}{5} & k \\text{ 是 Q 最高的那台}\\\\ \\tfrac{\\varepsilon}{5} & \\text{其余}\\end{cases}`,`\\varepsilon = ${live(cfg.eps)},\\quad \\pi_{${g+1}} = ${live(p[g],3)},\\quad \\text{其余 } ${live(cfg.eps/K,3)}`]},
+ fw:'下一层换两种更聪明的探索：UCB 和汤普森采样。ε-贪心还是第5层 Q-learning、第7层 DQN 的标配；第8层起换成 softmax 策略，探索直接写在概率里。'},
+{t:'一直拉下去',show:[],fo:EVERY,code:[5],inset:1,
+ d:'按「连续拉」，小球在岛之间跳来跳去，左上角是最近 50 次的平均奖励，虚线是最好那台的 μ*。曲线爬向虚线、小球越来越常待在最高的石柱旁，说明找到了好机器；每次没拉最好那台少拿的期望奖励，攒起来叫后悔值。',
+ f:()=>{const b=best();return [`\\bar r = \\tfrac{1}{t}\\textstyle\\sum_{s=1}^{t} r_s = ${live(B.t?B.total/B.t:0)},\\quad \\mu^* = ${live(B.mu[b])}`,`\\text{后悔值} = \\textstyle\\sum_{s=1}^{t}\\,(\\mu^* - \\mu_{a_s}) = ${live(B.regret,1)}`]},
+ fw:'后悔值是比较这类算法的标准尺子：下一层就用它比 ε-贪心、UCB 和汤普森采样。'}
+];
+
+/* ---------- 代码面板 ---------- */
+function codeLines(){
+  const L=B.last;
+  return [
+    ['import numpy as np'],
+    ['mu = np.random.randn(5)','# 5 台机器的真实均值，智能体看不到'],
+    [cfg.q0?'Q = np.full(5, 5.0)':'Q = np.zeros(5)','# 估计值'],
+    ['N = np.zeros(5)','# 每台拉了几次'],
+    [`eps = ${fmt(cfg.eps)}`,'# 探索的概率'],
+    ['for t in range(1000):',`# → t = ${B.t}`,1],
+    ['    if np.random.rand() < eps:'],
+    ['        a = np.random.randint(5)','# 探索：随便拉一台'],
+    ['    else:'],
+    ['        a = np.argmax(Q)','# 利用：拉估计最高的'],
+    ['    r = mu[a] + np.random.randn()',L?`# → a = ${L.a}（${L.a+1} 号）${L.explore?'，这次是探索':''}，r = ${fmt(L.r)}`:'# 奖励 = 真实均值 + 噪声',!!L],
+    ['    N[a] += 1'],
+    [cfg.alpha==='avg'?'    alpha = 1 / N[a]':'    alpha = 0.1',L?`# → α = ${fmt(L.al,3)}`:'',!!L],
+    ['    delta = r - Q[a]',L?`# → δ = ${fmt(L.d)}`:'# 误差',!!L],
+    ['    Q[a] += alpha * delta',L?`# → Q[${L.a}] = ${fmt(B.Q[L.a])}`:'# 往奖励那边挪一点',!!L]
+  ];
+}
+
+/* ---------- 面板和读数 ---------- */
+let lastPanel=0;
+function panel(){
+  lastPanel=NV.clock();
+  const s=STEPS[cur];
+  $('#cnt').textContent=cur?`第 ${cur} 步 / 共 ${STEPS.length-1} 步`:'总览';
+  $('#st').textContent=s.t;$('#sd').textContent=s.d;
+  NV.formulas($('#sf'),s.f());
+  $('#sb').innerHTML=NV.backHTML(s.back);
+  $('#fw').innerHTML='<b>往后看：</b>';$('#fw').append(s.fw);
+  NV.code($('#code'),codeLines(),s.code,{maxCol:36});
+}
+function ui(force){
+  $('#rAvg').textContent=fmt(B.t?B.total/B.t:0);$('#rT').textContent=B.t;
+  $('#rBest').textContent=B.t?Math.round(B.nBest/B.t*100)+'%':'—';$('#rReg').textContent=fmt(B.regret,1);
+  $('#bTrain').textContent=training?'暂停':'连续拉';
+  let st;
+  if(!B.t)st='<b>还没拉过。</b>按「拉一次」或「连续拉」开始。';
+  else{
+    const g=greedy()[0],b=best();
+    st=g===b?`<b>估计最高的是 ${g+1} 号，猜对了。</b>它的 Q = ${fmt(B.Q[g])}，真实 μ = ${fmt(B.mu[g])}。`
+      :`<b>估计最高的是 ${g+1} 号，真正最好的是 ${b+1} 号。</b>${B.N[b]?`${b+1} 号只拉过 ${B.N[b]} 次${B.Q[b]<B.mu[b]?'，Q 被低估了':''}。`:`${b+1} 号一次都没拉过。`}`;
+  }
+  if(cfg.swap)st+=B.swapped?' 第 300 次时最好和最差两台已经互换。':' 第 300 次时最好和最差两台会互换。';
+  if(cfg.q0&&cfg.alpha==='avg')st+=' 注意：α = 1/n 时拉一次 Q 就等于那次奖励，乐观初始值马上被抹掉，要配 α = 0.1。';
+  $('#status').innerHTML=st;
+  if(force||!training||NV.clock()-lastPanel>.12)panel();
+}
+
+/* ---------- 平均奖励小图 ---------- */
+function drawInset(){
+  const svg=$('#insetSvg'),W=240,Hh=110,n=B.ma.length;
+  if(!n){svg.innerHTML='<text x="120" y="58" text-anchor="middle" fill="#94A3B8">还没拉过</text>';return}
+  const T=Math.max(500,n),st=Math.max(1,Math.ceil(n/240));
+  let lo=-.5,hi=.5;for(let i=0;i<n;i++){lo=Math.min(lo,B.ma[i],B.star[i]);hi=Math.max(hi,B.ma[i],B.star[i])}
+  lo-=.15;hi+=.25;
+  const X=i=>(i/T*(W-8)+2).toFixed(1),Y=v=>(Hh-6-(v-lo)/(hi-lo)*(Hh-16)).toFixed(1);
+  const pts=a=>{const o=[];for(let i=0;i<n;i+=st)o.push(X(i)+','+Y(a[i]));o.push(X(n-1)+','+Y(a[n-1]));return o.join(' ')};
+  svg.innerHTML=`<line x1="2" x2="238" y1="${Y(0)}" y2="${Y(0)}" stroke="#334155" stroke-width="1"/>`
+    +`<polyline points="${pts(B.star)}" fill="none" stroke="#F0F9FF" stroke-opacity=".75" stroke-dasharray="4 3" stroke-width="1.2"/>`
+    +`<polyline points="${pts(B.ma)}" fill="none" stroke="#00F2A9" stroke-width="1.6" stroke-linejoin="round"/>`
+    +`<text x="4" y="${(+Y(0)-3).toFixed(1)}" fill="#64748B">0</text>`
+    +`<text x="236" y="106" text-anchor="end" fill="#94A3B8">t = ${n}</text>`;
+}
+const setInset=()=>{$('#inset').hidden=!(S&&(STEPS[cur].inset||training))};
+
+/* ---------- 环境：mvworld 组件（纪念碑谷造型，深色石头，颜色含义和方块墙一致） ---------- */
+const E={isl:[],mach:[],pil:[],x:[],y:[],z:[],agent:null};
+const restAt=k=>[E.x[k]+.16,E.y[k],E.z[k]+.3];          // 小球站的位置（岛面上，机器前面）
+function buildEnv(){
+  for(let k=0;k<K;k++){
+    // 螺旋往下：左右交替，前后每两座换一次，上下叠着的岛前后错开，石柱不会顶到上面的岛
+    const x=-8+(k%2?1:-1),y=(2-k)*CELL*1.7,z=(k>>1)%2?.65:-.65;E.x[k]=x;E.y[k]=y;E.z[k]=z;
+    const I=MV.island(S,{group:'env',x,y,z,delay:k*.08,i:k});E.isl.push(I);
+    E.mach.push(MV.machine(S,{parent:I.g,at:[.16,0,-.18]}));
+    E.pil.push(MV.pillar(S,{group:'mu',at:[x-.34,y,z+.14],ghost:true,scale:2,maxH:1.4,delay:.3+k*.06}));
+    S.label(`${k+1} 号`,[x-.05,y-.62,z+.56],{group:'env',cls:'sm',minPPU:26});
+  }
+  for(let k=0;k<K-1;k++){const dir=Math.sign(E.x[k+1]-E.x[k]);
+    MV.stairs(S,{group:'env',from:[E.x[k]+dir*.62,E.y[k],E.z[k]],to:[E.x[k+1]-dir*.62,E.y[k+1],E.z[k+1]],n:6,delay:.45})}
+  E.agent=MV.agent(S,{group:'env',at:restAt(B.last?B.last.a:0)});
+  MV.deco(S,{group:'env',spots:[[-10.4,2.3,-.9,.28,'top'],[-5.9,-2.5,.7,.2,'step'],[-10.1,-1.7,.8,.24,'body'],[-6.2,2.9,-1,.17,'top'],[-9.6,-3,-.6,.15,'step']]});
+  S.label('<b>环境</b><span> 5 座岛 · 5 台机器</span>',[-8,-2.7,0],{group:'env',title:true});
+  S.box('env',{x:-8,y:.25,w:3.4,h:5});
+}
+E.mpos=k=>E.mach[k].pos();                                  // 机器正面，粒子和连线的起点
+E.set=mu=>mu.forEach((v,k)=>E.pil[k].set(v));
+E.focus=f=>E.pil.forEach((P,k)=>P.focus(f===null||f===k));
+E.place=k=>E.agent.place(restAt(k));
+/* 小球跳到第 k 座岛，扳下拉杆，屏幕按奖励正负亮一下 */
+function envPull(k,r,{delay=0,hop=.45}={}){
+  E.agent.hop(restAt(k),{delay,dur:hop});
+  E.mach[k].pull({delay:delay+hop,dur:Math.max(.12,hop*.7),value:r,scale:2.5});
+}
+
+/* ---------- 3D ---------- */
+const CELL=.42;
+function build(){
+  S=NV.stage($('#stage'),{floor:-3.4});
+  MV.view(S,'raised');   // 比默认高一点，看得到岛面
+  buildEnv();
+  const w=(id,o)=>P[id]=NV.wall(S,Object.assign({id,cell:CELL,rows:K,cols:1,y:0},o));
+  w('R',{x:-3.3,cols:H,scale:2.5,label:'r',sub:'最近 10 次奖励',rowLabels:true});
+  w('d',{x:-.3,y:2.45,rows:1,cell:.62,scale:2,label:'δ',sub:'误差'});
+  w('Q',{x:.7,scale:2,mat:'vox',label:'Q',sub:'估计'});
+  w('pi',{x:3.4,kind:'mag',scale:1,label:'π',sub:'选中概率'});
+  for(let k=0;k<K;k++)nLab.push(S.label('',[P.Q.x+CELL/2+.36,P.Q.py(k),0],{group:'Q',cls:'sm',minPPU:40}));
+  // 循环：按 π 选中的机器再被拉一次
+  const top=P.pi.h/2+.15;
+  NV.arc(S,{group:'loop',from:[P.pi.x,top],to:[-8,3.05],peak:4.9,color:0x7DD3FC});
+  S.label('按 π 选一台，小球跳过去再拉',[(P.pi.x-8)/2,4.5,0],{group:'loop',cls:'lp'});
+  S.box('loop',{x:(P.pi.x-8)/2,y:3.2,w:P.pi.x+8,h:3.6});
+  // 连线（环境这一端是机器正面）
+  const envEnd={pos:r=>E.mpos(r)};
+  const pm=[],pRQ=[],pRd=[],pQd=[],pdQ=[],pQp=[];
+  for(let k=0;k<K;k++){pm.push([k,0,k,H-1]);for(let c=0;c<H;c++)pRQ.push([k,c,k,0]);pRd.push([k,H-1,0,0]);pQd.push([k,0,0,0]);pdQ.push([0,0,k,0]);pQp.push([k,0,k,0])}
+  const L=(n,f,t,pairs,mode)=>LK[n]=NV.links(S,{from:f,to:P[t],pairs,mode,group:'ln'+n,seed:n.length*31+pairs.length});
+  L('muR',envEnd,'R',pm,'fwd');L('RQ',P.R,'Q',pRQ,'fwd');L('Rd',P.R,'d',pRd,'fwd');L('Qd',P.Q,'d',pQd,'fwd');L('dQ',P.d,'Q',pdQ,'upd');L('Qpi',P.Q,'pi',pQp,'fwd');
+  MV.stars(S);
+  S.refit=()=>fitFor(cur);
+  S.hover(e=>{
+    const ms=['R','d','Q','pi'].filter(id=>S.visible(id)).map(id=>P[id].mesh);
+    if(S.visible('mu'))ms.push(...E.pil.map(p=>p.mesh));if(S.visible('env'))ms.push(...E.mach.map(m=>m.body));
+    const h=S.pick(e,ms);if(!h)return null;
+    const W=h.object.userData.wall;
+    if(!W){const kp=E.pil.findIndex(p=>p.mesh===h.object),km=E.mach.findIndex(m=>m.body===h.object);return {html:kp>=0?`${kp+1} 号机：μ = ${fmt(B.mu[kp])}（智能体看不到）`:`${km+1} 号机：拉过 ${B.N[km]} 次`}}
+    const r=Math.floor(h.instanceId/W.cols),c=h.instanceId%W.cols;
+    if(W.id==='R'){const hh=B.hist[r],j=c-(H-hh.length);return {html:j<0?`${r+1} 号机：这一格还没有奖励`:`${r+1} 号机倒数第 ${H-c} 次：r = ${fmt(hh[j])}`}}
+    if(W.id==='Q')return {html:`Q${NV.sub(r+1)} = ${fmt(B.Q[r],3)}，拉过 ${B.N[r]} 次`};
+    if(W.id==='pi')return {html:`π${NV.sub(r+1)} = ${fmt(pi()[r],3)}`};
+    return {html:B.last?`δ = ${fmt(B.last.d,3)}（${B.last.a+1} 号机）`:'δ：还没拉过'};
+  });
+  refresh();
+}
+function linkWeights(){
+  const a=B.last?B.last.a:-1,L=B.last,dimRow=r=>focus!==null&&r!==focus,one=v=>B.mu.map((_,k)=>k===a?v:0),notA=i=>i!==a;
+  LK.muR.weights(B.mu.slice(),dimRow);
+  LK.RQ.weights(Rgrid().flat(),i=>dimRow(Math.floor(i/H)));
+  LK.Rd.weights(one(L&&L.r),notA);LK.Qd.weights(one(L&&-L.qOld),notA);LK.dQ.weights(one(L&&L.al*L.d),notA);
+  LK.Qpi.weights(pi(),dimRow);
+}
+function refresh(){
+  if(S){
+    E.set(B.mu);E.focus(focus);E.place(B.last?B.last.a:0);
+    P.R.set(Rgrid());P.Q.set(B.Q.map(v=>[v]));P.pi.set(pi().map(v=>[v]));P.d.set([B.last?B.last.d:0]);
+    ['R','Q','pi'].forEach(id=>P[id].focus(focus));
+    linkWeights();
+    nLab.forEach((L,k)=>{L.el.textContent='n='+B.N[k]});
+  }
+  ui();drawInset();
+}
+function finishAnim(){if(timers.length){timers.forEach(clearTimeout);timers=[];refresh()}}
+/* 拉一次，按数据流动的顺序依次发生：π 选机器 → 小球跳过去拉 → 奖励飞进墙 → δ → Q */
+function pullAnimated(){
+  finishAnim();pull();
+  if(!S||NV.RM){refresh();return}
+  const L=B.last,a=L.a,C=NV.colors(),vis=id=>S.group(id).vis,at=(f,s)=>timers.push(setTimeout(f,s*1000));
+  const done=()=>{timers=[];refresh();if(vis('Q'))P.Q.flash()};
+  let t0=0;
+  if(vis('loop')){S.spark(P.pi.pos(a),E.mpos(a),{dur:.6,color:C.fwd});t0=.6}
+  if(vis('env')){envPull(a,L.r,{delay:t0});t0+=.75}
+  if(!vis('R')){at(done,t0+.1);return}
+  S.spark(E.mpos(a),P.R.pos(a,H-1),{delay:t0,dur:.8,color:NV.flowColor(L.r,'fwd')});
+  at(()=>{P.R.set(Rgrid());LK.RQ.weights(Rgrid().flat())},t0+.85);
+  if(vis('d')){
+    S.spark(P.R.pos(a,H-1),P.d.pos(0,0),{delay:t0+.85,dur:.8,color:NV.flowColor(L.r,'fwd')});
+    S.spark(P.Q.pos(a,0),P.d.pos(0,0),{delay:t0+.85,dur:.8,color:NV.flowColor(-L.qOld,'fwd')});
+    at(()=>{P.d.set([L.d]);linkWeights()},t0+1.7);
+    S.spark(P.d.pos(0,0),P.Q.pos(a,0),{delay:t0+1.7,dur:.8,color:C.res});
+    at(done,t0+2.55);
+  }else if(vis('Q')){
+    for(let c=H-B.hist[a].length;c<H;c++)S.spark(P.R.pos(a,c),P.Q.pos(a,0),{delay:t0+.85+Math.random()*.2,dur:.8});
+    at(done,t0+1.85);
+  }else at(done,t0+.9);
+}
+function fitFor(i){
+  const s=STEPS[i];if(s.all)return S.fitAll();
+  if(!s.inset)return S.fit(s.fo);
+  S.boxes.pad={x:-11.6,y:5.6,w:.1,h:.1};const f=S.fit([...s.fo,'pad']);delete S.boxes.pad;return f;   // 给左上角的小图让出位置
+}
+function go(i,{anim}){
+  finishAnim();cur=i;const s=STEPS[i];
+  if(S){
+    ALL.forEach(id=>{
+      const intro=STEPS.findIndex(st=>(st.show||[]).includes(id));
+      if(s.all)S.show(id,true,anim?.15:-1);
+      else if(intro<i||(intro===i&&!anim))S.show(id,true,-1);
+      else if(intro===i)S.show(id,true,id==='env'||id==='mu'?.1:(s.delay||.9));
+      else S.show(id,false);
+    });
+    for(const n in LK){const intro=STEPS.findIndex(st=>(st.fl||[]).includes(n));S.show('ln'+n,!!s.all||(intro>0&&intro<=i),anim&&intro===i?.15:-1)}
+    S.clearSparks();
+  }
+  if(s.pull){if(anim&&S)pullAnimated();else{pull();refresh()}}
+  else if(S&&anim&&!s.all){
+    if(s.fl&&s.fl.includes('RQ'))LK.RQ.spark(0,1,k=>{const r=Math.floor(k/H);return(focus===null||r===focus)&&k%H>=H-B.hist[r].length});
+    if(s.fl&&s.fl.includes('Qpi'))LK.Qpi.spark(0,2,k=>focus===null||k===focus);
+  }
+  if(S)S.fly(fitFor(i));
+  setInset();ui(true);
+}
+
+try{if(window.THREE&&THREE.OrbitControls&&window.NV&&window.MV){build();$('#load').remove()}}catch(e){S=null;console.error(e)}
+if(!S)$('#load').textContent='3D 视图加载失败，公式、代码和读数仍可使用。';
+const ctl=NV.steps({steps:STEPS,dots:$('#dots'),prev:$('#prev'),next:$('#next'),play:$('#play'),onGo:go});
+ctl.start();
+$('#ov').addEventListener('click',()=>{ctl.setPlay(false);ctl.go(0)});
+
+/* ---------- 控件 ---------- */
+$('#chips').innerHTML=['全部',1,2,3,4,5].map((t,k)=>`<button type="button" data-f="${k-1}" aria-pressed="${k===0}">${t}</button>`).join('');
+$('#chips').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;finishAnim();focus=+b.dataset.f<0?null:+b.dataset.f;$$('#chips button').forEach(x=>x.setAttribute('aria-pressed',x===b));refresh();ui(true)});
+function syncCtl(){
+  $('#sEps').value=cfg.eps;$('#vEps').textContent=fmt(cfg.eps);
+  $$('[data-al]').forEach(b=>b.classList.toggle('on',b.dataset.al===cfg.alpha));
+  $$('[data-q0]').forEach(b=>b.classList.toggle('on',+b.dataset.q0===cfg.q0));
+  $$('[data-sw]').forEach(b=>b.classList.toggle('on',!!+b.dataset.sw===cfg.swap));
+  $$('[data-sp]').forEach(b=>b.classList.toggle('on',b.dataset.sp===cfg.speed));
+}
+syncCtl();
+$('#sEps').addEventListener('input',e=>{cfg.eps=+e.target.value;syncCtl();refresh();ui(true)});
+$$('[data-al]').forEach(b=>b.addEventListener('click',()=>{cfg.alpha=b.dataset.al;syncCtl();ui(true)}));
+$$('[data-q0]').forEach(b=>b.addEventListener('click',()=>{finishAnim();cfg.q0=+b.dataset.q0;training=false;reset();syncCtl();refresh();setInset();ui(true)}));
+$$('[data-sw]').forEach(b=>b.addEventListener('click',()=>{cfg.swap=!!+b.dataset.sw;syncCtl();ui(true)}));
+$$('[data-sp]').forEach(b=>b.addEventListener('click',()=>{cfg.speed=b.dataset.sp;syncCtl()}));
+$('#bPull').addEventListener('click',()=>{training=false;setInset();pullAnimated();ui(true)});
+$('#bReset').addEventListener('click',()=>{finishAnim();training=false;reset();refresh();setInset();ui(true)});
+$('#bNew').addEventListener('click',()=>{finishAnim();training=false;cfg.seedE+=10;cfg.seedA+=10;B.mu0=machines(cfg.seedE*977+13);reset();refresh();setInset();ui(true)});
+$('#bTrain').addEventListener('click',()=>{finishAnim();training=!training;runTo=Infinity;accP=0;setInset();ui(true)});
+const SCN={greedy:{eps:0,alpha:'avg',q0:0,swap:false,seedE:3,seedA:103},opt:{eps:0,alpha:'c',q0:5,swap:false,seedE:3,seedA:103},swap:{eps:.1,alpha:'avg',q0:0,swap:true,seedE:4,seedA:104}};
+$$('[data-try]').forEach(b=>b.addEventListener('click',()=>{
+  finishAnim();Object.assign(cfg,SCN[b.dataset.try],{speed:'fast'});B.mu0=[.3,.9,-.6,1.7,-.2];reset();syncCtl();
+  focus=null;$$('#chips button').forEach((x,k)=>x.setAttribute('aria-pressed',k===0));
+  ctl.setPlay(false);ctl.go(STEPS.length-1,false);refresh();
+  training=true;runTo=1000;accP=0;setInset();ui(true);
+  $('#stage').scrollIntoView({behavior:NV.RM?'auto':'smooth',block:'center'});
+}));
+
+/* ---------- 连续拉 ---------- */
+let accP=0,lastT=NV.clock();
+(function tick(){
+  requestAnimationFrame(tick);const now=NV.clock(),dt=Math.min(.1,now-lastT);lastT=now;
+  if(!training)return;
+  accP+=dt*(cfg.speed==='fast'?60:3);let n=0;
+  while(accP>=1&&n<20&&B.t<runTo&&B.t<5000){pull();accP-=1;n++}
+  if(n){
+    if(S&&!NV.RM){const a=B.last.a,C=NV.colors(),fast=cfg.speed==='fast',d=fast?.45:.7;
+      if(S.group('env').vis)envPull(a,B.last.r,{hop:fast?.1:.3});
+      if(S.group('loop').vis)S.spark(P.pi.pos(a),E.mpos(a),{dur:d,color:C.fwd});
+      if(S.group('R').vis)S.spark(E.mpos(a),P.R.pos(a,H-1),{delay:fast?.1:.4,dur:d,color:NV.flowColor(B.last.r,'fwd')});
+      if(S.group('d').vis)S.spark(P.d.pos(0,0),P.Q.pos(a,0),{delay:d*.6,dur:d,color:C.res});}
+    refresh();
+  }
+  if(B.t>=runTo||B.t>=5000){training=false;setInset();ui(true)}
+})();
+}
+</script>
+</body>
+</html>

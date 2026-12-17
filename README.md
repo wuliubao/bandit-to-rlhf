@@ -1,0 +1,44 @@
+# 从多臂老虎机到 RLHF
+
+一套用 three.js 做的强化学习交互课。从 5 台老虎机出发，每一层只多一两个零件：先一步决策，再一串决策；先学每个动作值多少，再直接学选每个动作的概率，最后用到大语言模型上。每一页都能单步、连续跑、调参数，公式、代码和 3D 画面同时变化。
+
+在线看：https://wuliubao.github.io/bandit-to-rlhf/
+
+## 目录
+
+| 层 | 页面 | 这一层加了什么 |
+| --- | --- | --- |
+| 第0层 | [多臂老虎机](https://wuliubao.github.io/bandit-to-rlhf/layer0-bandit.html) | 5 座岛、5 台机器：奖励、估计 Q、误差 δ 和增量更新 Q ← Q + α(r − Q)、ε-贪心、后悔值 |
+| 第1层 | [更聪明的探索](https://wuliubao.github.io/bandit-to-rlhf/layer1-explore.html) | UCB 给拉得少的加分；汤普森采样给每台一条信念曲线，各抽一个数取最大；三种方法用同一串随机数比后悔值 |
+
+后面还有第2到第13层、汇总层和四条支线，从 MDP、动态规划、TD、Q-learning、DQN，到 REINFORCE、Actor-Critic、PPO，再到 RLHF、DPO 和 GRPO。完整路线和每层的设计在 [docs/plan.md](docs/plan.md)，排法参照极客时间《强化学习快速入门与实战》和强化学习 3D 实验台。
+
+## 风格和组件库
+
+环境借纪念碑谷的造型（等距视角、悬浮石岛、石柱、台阶，绿色小球是智能体），计算沿用[从 y = kx + b 到 Transformer](https://github.com/wuliubao/kxb-to-transformer) 那套深色科幻风（方块墙、发光连线、飞行粒子、分步讲解、公式和代码面板）。两边的颜色含义一致：冰蓝是正、琥珀橙是负，越亮、越高绝对值越大。
+
+两个组件库都在 [wuliubao/skills](https://github.com/wuliubao/skills) 仓库，这里放的是同一版的副本：
+
+- `nnviz/`：nnviz v1.1.0
+- `mvworld/`：mvworld v2.0.0
+
+## 本地运行
+
+不需要构建。每个页面是一个 HTML 文件，共用 `nnviz/` 和 `mvworld/` 里的组件库。在仓库目录里起一个静态服务器：
+
+```bash
+python3 -m http.server 8000
+```
+
+然后打开 http://localhost:8000 。直接双击 HTML 文件也能看。页面会从 CDN 加载 three.js r128、KaTeX 0.16.9 和 Google 字体，需要联网。
+
+## 参考实现
+
+`ref/` 里是每一层的 Python 参考实现。随机数和页面里的 `NV.rng`、`NV.gauss` 一模一样（mulberry32 加 Box-Muller），页面的 JS 逐行照着写，页面上的数和 Python 逐位一致；小实验用的种子也是用它挑的。
+
+```bash
+cd ref
+python layer0.py       # 第0层：增量更新和样本平均一致，ε-贪心跑 500 次
+python layer1.py       # 第1层：三种方法各跑一次，再各跑 200 次比平均后悔值
+python layer1_ctr.py   # 第1层第3步：换成课程的点击率例子，UCB 的 c 要跟着改（需要 NumPy）
+```

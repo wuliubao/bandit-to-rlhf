@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>强化学习 第1层 更聪明的探索</title>
+<meta name="claude:search" content="强化学习第1层：多臂老虎机上的 ε-贪心、UCB 和汤普森采样。左边纪念碑谷造型的悬浮石岛和老虎机，右边 nnviz 方块墙：估计 Q、UCB 的不确定性加分和分数、汤普森采样的信念钟形曲线和抽样小石子、选中概率 π。可以切换方法、调 ε 和 c、单步或连续拉，三种方法用同一串随机数各跑 200 次比较平均后悔值曲线。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=JetBrains+Mono:wght@400&family=Noto+Sans+SC:wght@400;600;900&family=Sofia+Sans+Condensed:wght@800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="nnviz/nnviz.css">
+<style>
+.seg{margin-top:10px}
+.fx math{font-size:15px}
+.lb.lp{color:#7DD3FC;font-weight:600;font-size:14px}
+.inset{width:min(290px,56%)}
+.inset svg text{font:10px "Instrument Sans",system-ui,sans-serif}
+.key i.dot{border-radius:50%}
+.route{margin-top:clamp(28px,4vw,48px)}
+.route>p{color:var(--mute);margin:0 0 16px;max-width:72ch}
+.crs .soon b{color:#475569}
+.crs span a{display:inline;padding:0;border:0;border-radius:0;background:none;color:var(--acc);text-decoration:none;white-space:normal}
+.crs i{font-style:normal;color:var(--ink)}
+.crs em{font-style:normal;color:#64748B}
+.crs h3{margin:14px 0 0;font-size:13px;font-weight:600;letter-spacing:.12em;color:var(--mute)}
+.crs h3:first-child{margin-top:0}
+.crs a,.crs p{grid-template-columns:5.2em minmax(0,1fr)}
+.crs b{white-space:nowrap}
+@media (max-width:520px){.crs a,.crs p{grid-template-columns:4.3em minmax(0,1fr);gap:10px;padding:10px 12px}.crs b{font-size:18px}}
+</style>
+</head>
+<body>
+<header class="band"><div class="in">
+<h1>第1层：更聪明的探索</h1>
+<p>还是第0层那 5 座岛、5 台老虎机。ε-贪心的毛病是乱试：已经很确定哪台最好了，还在随便挑。这一层换两种会“看情况试”的办法：UCB 给拉得少的机器加分，汤普森采样给每台机器一片信念，每轮从信念里抽一个数，最大的去拉。最后三种方法用同一串随机数各跑 200 次，比谁的后悔值涨得慢。</p>
+</div></header>
+
+<section class="band main"><div class="in">
+<div class="viz">
+  <div class="stage" id="stage"><div class="load" id="load">正在加载 3D 视图…</div><div class="inset" id="inset" hidden><p id="insetT">后悔值：200 次的平均（粗线）</p><svg id="insetSvg" viewBox="0 0 280 130" role="img" aria-label="三种方法的后悔值曲线"></svg></div></div>
+  <div class="bar">
+    <button type="button" id="prev">← 上一步</button>
+    <button type="button" id="play" class="pri">播放讲解</button>
+    <button type="button" id="next">下一步 →</button>
+    <button type="button" id="ov">总览</button>
+    <div class="dots" id="dots"></div>
+  </div>
+  <p class="key"><i class="dot" style="background:var(--acc)"></i>智能体 · 半透明石柱和竖线是真实均值，智能体看不到。<i style="background:var(--pos)"></i>正数 <i style="background:var(--neg)"></i>负数，越亮、越高、越厚绝对值越大；<i style="background:var(--ice)"></i>只有大小：加分、概率、信念曲线。粒子：<i style="background:var(--fwd)"></i>前向计算</p>
+  <div class="ctrl">
+    <div class="rd"><div class="big"><span>后悔值</span><output id="rReg">0</output></div><div><span>拉了几次</span><output id="rT">0</output></div><div><span>拉中最好那台</span><output id="rBest">0</output></div><div><span>平均奖励</span><output id="rAvg">0</output></div></div>
+    <div>
+      <div class="seg" role="group" aria-label="方法" style="margin-top:0"><span>方法</span><button type="button" data-m="eps">ε-贪心</button><button type="button" data-m="ucb">UCB</button><button type="button" data-m="ts">汤普森</button></div>
+      <label class="row" for="sEps" style="margin-top:12px"><span class="sym">ε</span><input type="range" id="sEps" min="0" max="0.5" step="0.01" value="0.1" aria-label="ε-贪心的探索概率 ε"><output id="vEps">0.10</output></label>
+      <label class="row" for="sC"><span class="sym">c</span><input type="range" id="sC" min="0" max="4" step="0.1" value="2" aria-label="UCB 的加分系数 c"><output id="vC">2.0</output></label>
+    </div>
+    <div>
+      <div class="btns"><button type="button" class="pri" id="bTrain">连续拉</button><button type="button" id="bPull">拉一次</button><button type="button" id="bReset">重新开始</button><button type="button" id="bNew">换一组机器</button><button type="button" id="bCmp">三个一起比</button></div>
+      <div class="seg" role="group" aria-label="连续拉的速度"><span>速度</span><button type="button" data-sp="slow">慢</button><button type="button" data-sp="fast">快</button></div>
+      <p class="status" id="status"></p>
+      <p class="cnt" style="margin:0 0 6px">聚焦一台机器，其余压暗</p>
+      <div class="chips" id="chips" role="group" aria-label="聚焦机器"></div>
+    </div>
+  </div>
+  <div class="code">
+    <div class="ch"><b>代码</b><span>NumPy 写法，三种方法只差选机器那几行；高亮的是这一步对应的行，注释里是最近一次拉的数值</span></div>
+    <pre id="code" aria-label="三种探索方法的 Python 代码"></pre>
+  </div>
+</div>
+<aside class="panel">
+  <div class="cnt" id="cnt">总览</div>
+  <h2 id="st">全程总览</h2>
+  <p id="sd"></p>
+  <div class="fx" id="sf"></div>
+  <div id="sb"></div>
+  <p class="fw" id="fw"></p>
+</aside>
+</div></section>
+
+<section class="band flow"><div class="in">
+<div class="cols2">
+<div>
+  <h2>三个小实验</h2>
+  <ol class="tries">
+    <li><span><b>c = 0：UCB 退回贪心</b>一组难一点的机器。每台先拉一次，2 号运气好、4 号运气差，之后只看 Q，就再也不去 4 号。把 c 拉回 2，按「重新开始」再跑一遍。</span><button type="button" data-try="c0">设好这个场景</button></li>
+    <li><span><b>同一组机器，汤普森</b>还是那组机器、同一串随机数。汤普森不用调参就找到 4 号；再切到 ε-贪心跑一遍，看「拉中最好那台」差多少。</span><button type="button" data-try="ts">设好这个场景</button></li>
+    <li><span><b>c 调得好，UCB 也很强</b>默认机器上把 c 调成 1，按「三个一起比」：UCB 的曲线和汤普森差不多。c = 2 时高一倍多，c = 4 更高。UCB 好不好看 c 调得怎么样，而且奖励的大小一变，合适的 c 也跟着变（见第 3 步的「往后看」）；汤普森基本不用调。</span><button type="button" data-try="c1">设好这个场景</button></li>
+  </ol>
+  <p class="note">「重新开始」和切换方法都用同一串随机数：第 n 次拉第 a 台，不管用哪种方法，拿到的奖励都一样，比的只是方法本身。</p>
+</div>
+<div>
+  <h2>这些零件后面去哪了</h2>
+  <div class="parts">
+    <div><b>加分 c√(ln t / n)</b><span>支线 MCTS 用同一个式子挑往哪个分支搜：没怎么搜过的分支也给机会。</span></div>
+    <div><b>信念分布</b><span>推荐和广告的冷启动（课程第 19、20 讲）常用汤普森采样：新商品没有数据，信念宽，自然会被试到。</span></div>
+    <div><b>π 是一列概率</b><span>第8层起的 softmax 策略也是一列概率，只是概率由网络直接给出。</span></div>
+    <div><b>Q 和 n</b><span>第2层起变成每个状态、每个动作一个 Q(s, a)。</span></div>
+    <div><b>后悔值</b><span>汇总层用它把各种方法放到同一张图上比较。</span></div>
+  </div>
+</div>
+</div>
+<div class="route">
+  <h2>强化学习这条线</h2>
+  <p>按强化学习自己的脉络排，参照《强化学习快速入门与实战》和 3D 实验台：先一步决策，再一串决策；先价值方法，再策略方法，最后到大模型。每一层只多一两个零件。</p>
+  <div class="crs">
+    <h3>基础：从一步决策到一串决策</h3>
+    <a href="layer0-bandit.html"><b>第0层</b><span><i>多臂老虎机</i>：Q ← Q + α(r − Q)，ε-贪心，5 座岛。<em>第 05 讲。</em></span></a>
+    <p class="here"><b>第1层</b><span><i>更聪明的探索：UCB 和汤普森采样</i>：不确定性加分、钟形信念和抽样，同一排岛，比谁的后悔值涨得慢（这一页）。<em>第 05 讲 · 实验台「汤普森采样」。</em></span></p>
+    <p class="soon"><b>第2层</b><span><i>一串决策：MDP 和回报</i>：状态、转移、折扣 γ，G = r₁ + γr₂ + γ²r₃ + …，一条石板走廊。<em>第 01 讲。</em></span></p>
+    <p class="soon"><b>第3层</b><span><i>知道规则就能算：动态规划</i>：策略评估、价值迭代，4 × 5 石板世界。<em>第 01、04 讲。</em></span></p>
+    <p class="soon"><b>第4层</b><span><i>不知道规则就去试：蒙特卡洛和 TD</i>：整局取平均 vs 每步自举，TD 误差 δ，走廊上的随机游走。<em>第 02、04 讲。</em></span></p>
+    <h3>价值线：从 Q 表到神经网络</h3>
+    <p class="soon"><b>第5层</b><span><i>Q-learning 和 SARSA</i>：目标 r + γ·max Q(s′)，每格四根 Q 小柱，悬崖边的石板路。<em>第 02 讲 · 实验台「Q-learning 石柱」。</em></span></p>
+    <p class="soon"><b>第6层</b><span><i>表存不下：线性近似</i>：Q(s,·) = Wφ(s) + b，更新是外积 αδφᵀ。<em>第 02 讲。</em></span></p>
+    <p class="soon"><b>第7层</b><span><i>DQN</i>：网络、经验回放、目标网络，再加 Double 和 Dueling。<em>第 02、06 讲 · 实验台「DQN 神经网络」。</em></span></p>
+    <h3>策略线：直接学策略</h3>
+    <p class="soon"><b>第8层</b><span><i>REINFORCE</i>：softmax 策略，∇log π · G，按回报加权的交叉熵。<em>第 07 讲。</em></span></p>
+    <p class="soon"><b>第9层</b><span><i>基线、优势和 Actor-Critic</i>：A = r + γV(s′) − V(s)，GAE 的 λ。<em>第 03、08 讲。</em></span></p>
+    <p class="soon"><b>第10层</b><span><i>旧数据再用：重要性采样和 TRPO</i>：概率比 π新 / π旧，KL 信任域。<em>第 09、10 讲。</em></span></p>
+    <p class="soon"><b>第11层</b><span><i>PPO</i>：把概率比裁剪到 1 ± ε，小车立杆。<em>第 11 讲 · 实验台「PPO 裁剪曲面」。</em></span></p>
+    <h3>大模型时代</h3>
+    <p class="soon"><b>第12层</b><span><i>RLHF</i>：有监督微调 → 奖励模型 → PPO 加 KL，微调那个唐诗 Transformer。<em>第 13 讲。</em></span></p>
+    <p class="soon"><b>第13层</b><span><i>DPO 和 GRPO</i>：不要奖励模型（成对偏好），不要价值网络（组内比较）。<em>第 11、12 讲。</em></span></p>
+    <p class="soon"><b>汇总层</b><span><i>算法地图</i>：两条主线怎样一步步修上一步的毛病，加一张选型图：动作连续吗、能试错吗、奖励从哪来。<em>全课 · 算法选型速查。</em></span></p>
+    <h3>支线：现实里的难题（可以穿插着做）</h3>
+    <p class="soon"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯。<em>第 04 讲，接在第3层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>连续动作：DDPG</i>：确定性策略，沿 Q 对动作的梯度走，两关节机械臂。<em>第 15、21 讲，接在第9层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>模仿学习和逆向 RL</i>：行为克隆、DAgger、从专家示范反推奖励。<em>第 14 讲，接在第7层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只用旧数据，压住数据外动作的 Q 值。<em>第 16–18 讲，接在第7层后面。</em></span></p>
+  </div>
+</div>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="nnviz/nnviz.js"></script>
+<script src="mvworld/mvworld.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const K=5,fmt=NV.fmt,tx=NV.tx,live=NV.live;
+const MNAME={eps:'ε-贪心',ucb:'UCB',ts:'汤普森'},MCOL={eps:'#94A3B8',ucb:'#A78BFA',ts:'#00F2A9'};
+
+/* ---------- 三种方法（和 ref/layer1.py 逐行对应；随机数用 NV.rng） ---------- */
+// 同一串随机数：每台机器一条噪声流，第 n 次拉第 a 台的噪声在三种方法里都一样；智能体自己的随机数另用一条流
+const machines=seed=>{const r=NV.rng(seed);return [...Array(K)].map(()=>+NV.gauss(r).toFixed(2))};
+function makeRun(mu,method,eps,c,seedE,seedA){
+  const R={mu:mu.slice(),method,eps,c,rArm:[...Array(K)].map((_,a)=>NV.rng(seedE*97+a*13+1)),rA:NV.rng(seedA),
+    Q:Array(K).fill(0),N:Array(K).fill(0),S:Array(K).fill(0),t:0,total:0,regret:0,nBest:0,reg:[],last:null};
+  let b=0;for(let k=1;k<K;k++)if(R.mu[k]>R.mu[b])b=k;R.best=b;
+  R.pull=()=>{
+    let a,info={};
+    if(R.method==='eps'){
+      if(R.rA()<R.eps){a=Math.floor(R.rA()*K);info.explore=true}
+      else{const m=Math.max(...R.Q),g=R.Q.map((q,k)=>q===m?k:-1).filter(k=>k>=0);a=g.length>1?g[Math.floor(R.rA()*g.length)]:g[0]}
+    }else if(R.method==='ucb'){
+      a=R.N.indexOf(0);
+      if(a<0){a=0;let bu=-Infinity;for(let k=0;k<K;k++){const u=R.Q[k]+R.c*Math.sqrt(Math.log(R.t)/R.N[k]);if(u>bu){bu=u;a=k}}}
+    }else{   // 汤普森：先验 N(0,1)，噪声方差 1 → 后验 N(S/(N+1), 1/(N+1))
+      const th=[];for(let k=0;k<K;k++)th.push(R.S[k]/(R.N[k]+1)+NV.gauss(R.rA)/Math.sqrt(R.N[k]+1));
+      a=0;for(let k=1;k<K;k++)if(th[k]>th[a])a=k;info.theta=th;
+    }
+    const r=R.mu[a]+NV.gauss(R.rArm[a]);
+    R.N[a]++;R.S[a]+=r;const qOld=R.Q[a];R.Q[a]+=(r-R.Q[a])/R.N[a];
+    R.t++;R.total+=r;R.regret+=R.mu[R.best]-R.mu[a];if(a===R.best)R.nBest++;R.reg.push(R.regret);
+    R.last=Object.assign({a,r,qOld},info);
+  };
+  return R;
+}
+// 三种方法各跑 runs 次、每次 T 轮，返回每一步的平均后悔值
+function compareAll(mu,eps,c,runs=200,T=1000){
+  const out={};
+  for(const m of ['eps','ucb','ts']){const acc=new Float64Array(T);
+    for(let i=1;i<=runs;i++){const R=makeRun(mu,m,eps,c,i,i+5000);for(let t=0;t<T;t++){R.pull();acc[t]+=R.regret}}
+    out[m]=Array.from(acc,v=>v/runs);}
+  return out;
+}
+
+/* ---------- 当前这一次 ---------- */
+const cfg={method:'ts',eps:.1,c:2,seedE:1,seedA:2,speed:'fast'};
+let mu0=machines(20261217),RUN=null,CMP=null,cmpKey='';
+function newRun(prefill){RUN=makeRun(mu0,cfg.method,cfg.eps,cfg.c,cfg.seedE,cfg.seedA);for(let i=0;i<prefill;i++)RUN.pull()}
+newRun(60);
+window.RL1={get RUN(){return RUN},cfg,makeRun,compareAll,machines};   // 方便在控制台里做实验
+
+// 从一个状态（Q、N、S、t）算出要显示的量：加分、分数、信念、π
+const snap=R=>({Q:R.Q.slice(),N:R.N.slice(),S:R.S.slice(),t:R.t,c:R.c,eps:R.eps,method:R.method});
+const bonusOf=(st,k)=>st.N[k]===0?Infinity:st.c*Math.sqrt(Math.log(st.t)/st.N[k]);
+const Uof=st=>st.Q.map((q,k)=>q+bonusOf(st,k));
+const meanOf=(st,k)=>st.S[k]/(st.N[k]+1),sdOf=(st,k)=>1/Math.sqrt(st.N[k]+1);
+function piOf(st){
+  if(st.method==='eps'){const m=Math.max(...st.Q),g=st.Q.map((q,k)=>q===m?k:-1).filter(k=>k>=0);return st.Q.map((_,k)=>st.eps/K+(1-st.eps)*(g.includes(k)?1/g.length:0))}
+  if(st.method==='ucb'){let a=st.N.indexOf(0);if(a<0){const U=Uof(st);a=0;for(let k=1;k<K;k++)if(U[k]>U[a])a=k}return st.Q.map((_,k)=>k===a?1:0)}
+  const r=NV.rng(777),cnt=Array(K).fill(0),M=4000;   // 汤普森：π = 每台“抽到的数最大”的概率，用 4000 次抽样估计
+  for(let i=0;i<M;i++){let a=0,b=-Infinity;for(let k=0;k<K;k++){const v=meanOf(st,k)+NV.gauss(r)*sdOf(st,k);if(v>b){b=v;a=k}}cnt[a]++}
+  return cnt.map(v=>v/M);
+}
+
+let focus=null,cur=0,S=null,training=false,runTo=Infinity,timers=[];
+const P={},LK={},nLab=[],PEB=[];
+
+/* ---------- 步骤 ---------- */
+const COMMON=['env','mu','Q','pi','loop'],ONLY={B:'ucb',U:'ucb',bel:'ts',th:'ts',lnQU:'ucb',lnBU:'ucb',lnUpi:'ucb',lnTpi:'ts',lnQB:'ts',lnBT:'ts',lnQpi:'eps'};
+const GROUPS=[...COMMON,'B','U','bel','th','lnMQ','lnQpi','lnQU','lnBU','lnUpi','lnQB','lnBT','lnTpi'];
+const A=()=>focus!==null?focus:RUN.last?RUN.last.a:RUN.best;
+const STEPS=[
+{t:'全程总览',all:1,code:[],
+ d:'还是第0层那 5 台机器。ε-贪心的毛病是乱试：已经很确定了也还在随便挑。这一层换两种更聪明的试法：UCB 给拉得少的机器加分，汤普森采样给每台机器一片“信念”，每轮从信念里抽一个数，最大的去拉。最后三个一起比，看谁的后悔值涨得慢。',
+ f:()=>['\\text{ε-贪心：}\\ a = \\arg\\max_k Q_k\\ \\ (\\text{偶尔随便挑})','\\text{UCB：}\\ a = \\arg\\max_k \\big(Q_k + c\\sqrt{\\ln t \\,/\\, n_k}\\big)','\\text{汤普森：}\\ \\theta_k \\sim \\mathcal N(m_k,\\ s_k^2),\\ \\ a = \\arg\\max_k \\theta_k'],
+ fw:'右边的「方法」可以随时切换；切换会用同一串随机数从头开始，比的只是方法本身。'},
+{t:'回顾：ε-贪心浪费在哪',method:'eps',show:COMMON,fl:['lnMQ','lnQpi'],fo:['env','Q','pi','loop'],code:[4,5],pull:1,
+ d:'π 这一列最底下总垫着一层 ε/5：不管已经拉了多少次、多确定 4 号最好，每台机器都还有这么大的概率被随便选中。后悔值因此一直按固定的速度往上涨，停不下来。',
+ f:()=>['\\pi_k = \\tfrac{\\varepsilon}{5} + (1-\\varepsilon)\\,[\\,k = \\arg\\max Q\\,]',`\\varepsilon = ${live(cfg.eps)},\\quad \\text{每台至少 } ${live(cfg.eps/K,3)}`],
+ fw:'下面两种办法都让“试”随着了解变多而自己减少。'},
+{t:'UCB：给拉得少的加分',method:'ucb',show:['B'],fo:['Q','B','U','pi'],code:[6,7],
+ d:'UCB 给每台机器的估计加一点分：b = c·√(ln t / n)。n 是这台被拉过的次数，拉得越少加分越多；t 是总共拉了多少次，它让很久没被拉的机器的加分慢慢涨回来。没拉过的机器加分是无穷大，所以一开始每台先拉一次。',
+ f:()=>{const i=A(),st=snap(RUN),b=bonusOf(st,i);return ['b_k = c\\,\\sqrt{\\ln t \\,/\\, n_k}',`t = ${st.t},\\quad n_{${i+1}} = ${st.N[i]},\\quad b_{${i+1}} = ${isFinite(b)?live(b):'\\infty'}`]},
+ fw:'支线 MCTS 用同一个式子挑往哪个分支搜：没怎么搜过的分支也给机会。'},
+{t:'UCB：分数最高的去拉',method:'ucb',show:['U'],fl:['lnQU','lnBU','lnUpi'],fo:['Q','B','U','pi'],code:[8],pull:1,
+ d:'估计 Q 加上加分 b 就是分数 U，每次拉分数最高的那台。这叫“乐观面对不确定”：不了解的机器先往好处想，试过之后加分变小，它要是真的不好，分数自然掉下去。没有随机，同样的情况每次选得一样，所以 π 只有一格是 1。',
+ f:()=>{const st=snap(RUN),U=Uof(st);let a=0;for(let k=1;k<K;k++)if(U[k]>U[a])a=k;const b=bonusOf(st,a);
+   return ['U_k = Q_k + b_k,\\quad a = \\arg\\max_k U_k',isFinite(b)?`U_{${a+1}} = ${tx(st.Q[a])} + ${tx(b)} = ${live(U[a])}`:`U_{${a+1}} = \\infty`]},
+ fw:'c 决定多乐观：c = 0 退回纯贪心，c 太大就一直去试差机器。c 还得配奖励的大小：换成课程第 05 讲的点击率例子（奖励只有 0 或 1，5 个商品点击率 0.2、0.4、0.6、0.8、0.3），同样 c = 2，各跑 200 次、每次 1000 轮，平均后悔值是 118，比 ε-贪心的 65 还差；c 降到 0.5 才到 16，和汤普森的 19 差不多。汤普森不用跟着改。'},
+{t:'汤普森：每台一片信念',method:'ts',show:['bel'],fl:['lnQB'],fo:['Q','bel'],code:[10],
+ d:'汤普森采样不只记一个估计值，而是给每台机器记一个“它的均值可能在哪”的分布，画出来就是一条钟形曲线。拉得少的曲线又宽又平，拉得多的又窄又尖；半透明竖线是真实均值，智能体看不到。什么都没拉时，每台都是以 0 为中心、宽度 1 的钟形，所以曲线中心比 Q 稍微往 0 靠一点。',
+ f:()=>{const i=A(),st=snap(RUN);return ['m_k = \\frac{S_k}{n_k + 1},\\quad s_k = \\frac{1}{\\sqrt{n_k + 1}}',`m_{${i+1}} = ${live(meanOf(st,i))},\\quad s_{${i+1}} = ${live(sdOf(st,i),3)},\\quad n_{${i+1}} = ${st.N[i]}`]},
+ fw:'奖励只有 0 和 1 时（比如点没点击），信念换成 Beta 分布，课程和实验台里就是这么写的：点了 α + 1，没点 β + 1。'},
+{t:'汤普森：各抽一个数，最大的去拉',method:'ts',show:['th'],fl:['lnBT','lnTpi'],fo:['bel','th','pi'],code:[11,12],pull:1,
+ d:'每一轮从每条曲线里各抽一个数 θ，就是落在底线上的小石子。最靠右（最大）的那颗赢，小球就去拉那台。宽曲线偶尔会抽出很大的数，所以不了解的机器还会被试到；窄曲线抽来抽去都在原地，不会再乱试。',
+ f:()=>{const L=RUN.last;return ['\\theta_k \\sim \\mathcal N(m_k,\\ s_k^2),\\quad a = \\arg\\max_k \\theta_k',L&&L.theta?`\\theta = (${L.theta.map(v=>live(v)).join(',\\ ')})`:'\\theta = (\\ldots)']},
+ fw:'抽样这一步就是探索，不用另外设 ε。'},
+{t:'π 就是“是最好那台”的概率',method:'ts',fo:['bel','th','pi','env','loop'],code:[12],
+ d:'π 这一列是每台被选中的概率，它正好等于按当前信念算“这台是最好那台”的可能性。哪台越可能最好，就越常被拉；信念一旦很确定，π 几乎全集中到一台上，浪费也就停了。',
+ f:()=>{const p=piOf(snap(RUN));let b=0;for(let k=1;k<K;k++)if(p[k]>p[b])b=k;return ['\\pi_k = P(\\theta_k \\text{ 最大}) = P(\\text{第 } k \\text{ 台最好})',`\\pi_{${b+1}} = ${live(p[b],3)}`]},
+ fw:'第8层起的 softmax 策略也是一列概率，只是概率由网络直接给出。'},
+{t:'三个一起比',fo:['env','Q','pi','loop','B','U','bel','th'],code:[3],compare:1,inset:1,
+ d:'同样的 5 台机器、同一串随机数，三种方法各跑 200 次、每次 1000 轮，左上角是后悔值的平均曲线。ε-贪心是一条斜线，一直按固定速度涨；UCB 和汤普森越来越平，浪费越来越少。按「连续拉」时，细线是这一次的。',
+ f:()=>{if(!CMP)return ['\\text{后悔值} = \\textstyle\\sum_t (\\mu^* - \\mu_{a_t})'];const e=CMP.eps[999],u=CMP.ucb[999],s=CMP.ts[999];
+   return ['\\text{后悔值} = \\textstyle\\sum_t (\\mu^* - \\mu_{a_t})',`\\text{第 1000 轮平均：ε-贪心 } ${live(e,1)},\\ \\text{UCB } ${live(u,1)}`,`\\text{汤普森 } ${live(s,1)}\\quad(\\varepsilon = ${tx(cfg.eps)},\\ c = ${tx(cfg.c,1)})`]},
+ fw:'后悔值最好也只能像 ln t 那样越涨越慢，UCB 和汤普森都能做到；汇总层会把这几种办法放到算法地图里。'}
+];
+const firstOf={eps:1,ucb:2,ts:4};
+const introOf=id=>{if(id.startsWith('ln'))return STEPS.findIndex(st=>(st.fl||[]).includes(id));return STEPS.findIndex(st=>(st.show||[]).includes(id))};
+const onAt=(id,i)=>(!ONLY[id]||ONLY[id]===cfg.method)&&(!!STEPS[i].all||(introOf(id)>0&&introOf(id)<=i));
+
+/* ---------- 代码面板 ---------- */
+function codeLines(){
+  const L=RUN.last,th=L&&L.theta;
+  return [
+    ['import numpy as np'],
+    ['mu = np.random.randn(5)','# 5 台机器的真实均值，智能体看不到'],
+    ['Q, N, S = np.zeros((3, 5))','# 估计、次数、奖励总和'],
+    ['for t in range(1000):',`# → t = ${RUN.t}（已经拉过的次数）`,1],
+    ['    if method == "ε-贪心":'],
+    ['        a = randint(5) if rand() < eps else argmax(Q)',`# eps = ${fmt(cfg.eps)}`],
+    ['    elif method == "UCB":'],
+    ['        bonus = c * np.sqrt(np.log(t) / N)','# N = 0 的加分是无穷大，先拉'],
+    ['        a = argmax(Q + bonus)',`# c = ${fmt(cfg.c,1)}`],
+    ['    else:','# 汤普森采样'],
+    ['        m, s = S / (N + 1), 1 / np.sqrt(N + 1)','# 信念的中心和宽度'],
+    ['        theta = np.random.normal(m, s)','# 每台抽一个数'],
+    ['        a = argmax(theta)',th?`# → θ[a] = ${fmt(th[L.a])}`:'',!!th],
+    ['    r = mu[a] + np.random.randn()',L?`# → a = ${L.a}（${L.a+1} 号），r = ${fmt(L.r)}`:'',!!L],
+    ['    N[a] += 1; S[a] += r'],
+    ['    Q[a] += (r - Q[a]) / N[a]',L?`# → Q[${L.a}] = ${fmt(RUN.Q[L.a])}`:'',!!L]
+  ];
+}
+
+/* ---------- 面板和读数 ---------- */
+let lastPanel=0;
+function panel(){
+  lastPanel=NV.clock();const s=STEPS[cur];
+  $('#cnt').textContent=cur?`第 ${cur} 步 / 共 ${STEPS.length-1} 步`:'总览';
+  $('#st').textContent=s.t;$('#sd').textContent=s.d;
+  NV.formulas($('#sf'),s.f());$('#sb').innerHTML=NV.backHTML(s.back);
+  $('#fw').innerHTML='<b>往后看：</b>';$('#fw').append(s.fw);
+  NV.code($('#code'),codeLines(),s.code,{maxCol:44});
+}
+function ui(force){
+  const R=RUN;
+  $('#rReg').textContent=fmt(R.regret,1);$('#rT').textContent=R.t;$('#rBest').textContent=R.t?Math.round(R.nBest/R.t*100)+'%':'—';$('#rAvg').textContent=fmt(R.t?R.total/R.t:0);
+  $('#bTrain').textContent=training?'暂停':'连续拉';
+  let st;
+  if(!R.t)st=`<b>${MNAME[cfg.method]}，还没拉过。</b>按「拉一次」或「连续拉」开始。`;
+  else{
+    const p=piOf(snap(R));let g=0;for(let k=1;k<K;k++)if(p[k]>p[g])g=k;const b=R.best;
+    st=`<b>${MNAME[cfg.method]}：下一次最可能拉 ${g+1} 号${g===b?'，正是最好那台':`，真正最好的是 ${b+1} 号`}。</b>`;
+    if(cfg.method==='eps')st+=` 不管多确定，每台都还有 ${fmt(cfg.eps/K*100,0)}% 的概率被随便挑中。`;
+    else if(cfg.method==='ucb')st+=` 加分最多的是拉得最少的那台（${R.N.indexOf(Math.min(...R.N))+1} 号，拉过 ${Math.min(...R.N)} 次）。`;
+    else st+=` 按当前信念，${g+1} 号是最好那台的概率约 ${Math.round(p[g]*100)}%。`;
+  }
+  $('#status').innerHTML=st;
+  $$('[data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===cfg.method));
+  if(force||!training||NV.clock()-lastPanel>.12)panel();
+}
+
+/* ---------- 后悔值小图 ---------- */
+function ensureCompare(){const key=mu0.join()+'|'+cfg.eps+'|'+cfg.c;if(key!==cmpKey){CMP=compareAll(mu0,cfg.eps,cfg.c);cmpKey=key}}
+function drawInset(){
+  const svg=$('#insetSvg'),W=280,Hh=130,live1=RUN.reg,T=Math.max(1000,live1.length);
+  let hi=10;if(CMP)for(const m in CMP)hi=Math.max(hi,CMP[m][999]);for(const v of live1)hi=Math.max(hi,v);hi*=1.08;
+  const X=i=>(i/T*(W-46)+4).toFixed(1),Y=v=>(Hh-14-v/hi*(Hh-24)).toFixed(1);
+  const line=(a,col,w)=>{const st=Math.max(1,Math.ceil(a.length/260)),o=[];for(let i=0;i<a.length;i+=st)o.push(X(i)+','+Y(a[i]));o.push(X(a.length-1)+','+Y(a[a.length-1]));return `<polyline points="${o.join(' ')}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linejoin="round"/>`};
+  let h=`<line x1="4" x2="${W-42}" y1="${Y(0)}" y2="${Y(0)}" stroke="#334155"/>`;
+  if(CMP){const lab=['eps','ucb','ts'].map(m=>({m,y:+Y(CMP[m][999])+3})).sort((a,b)=>a.y-b.y);
+    for(let i=1;i<lab.length;i++)lab[i].y=Math.max(lab[i].y,lab[i-1].y+11);   // 标签挤在一起时往下错开
+    const over=lab[lab.length-1].y-(Hh-16);if(over>0)lab.forEach(l=>l.y-=over);
+    for(const m of ['eps','ucb','ts'])h+=line(CMP[m],MCOL[m],2.2);
+    for(const l of lab)h+=`<text x="${W-38}" y="${l.y.toFixed(1)}" fill="${MCOL[l.m]}">${MNAME[l.m]}</text>`}
+  if(live1.length>1)h+=line(live1,MCOL[cfg.method],1);
+  h+=`<text x="4" y="${Hh-2}" fill="#64748B">0</text><text x="${X(T-1)}" y="${Hh-2}" text-anchor="end" fill="#64748B">${T} 轮</text>`;
+  svg.innerHTML=h;$('#insetT').textContent=CMP?'后悔值：200 次的平均（粗线）'+(live1.length>1?'，细线是这一次':''):'后悔值：这一次';
+}
+const setInset=()=>{$('#inset').hidden=!(S&&(STEPS[cur].inset||training))};
+
+/* ---------- 环境：mvworld 组件 ---------- */
+const CELL=.5;
+const E={isl:[],mach:[],pil:[],x:[],y:[],z:[],agent:null};
+const restAt=k=>[E.x[k]+.16,E.y[k],E.z[k]+.3];
+function buildEnv(){
+  for(let k=0;k<K;k++){
+    const x=-8+(k%2?1:-1),y=(2-k)*CELL*1.7,z=(k>>1)%2?.65:-.65;E.x[k]=x;E.y[k]=y;E.z[k]=z;
+    const I=MV.island(S,{group:'env',x,y,z,delay:k*.08,i:k});E.isl.push(I);
+    E.mach.push(MV.machine(S,{parent:I.g,at:[.16,0,-.18]}));
+    E.pil.push(MV.pillar(S,{group:'mu',at:[x-.34,y,z+.14],ghost:true,scale:2,maxH:1.4,delay:.3+k*.06}));
+    S.label(`${k+1} 号`,[x-.05,y-.62,z+.56],{group:'env',cls:'sm',minPPU:26});
+  }
+  for(let k=0;k<K-1;k++){const dir=Math.sign(E.x[k+1]-E.x[k]);
+    MV.stairs(S,{group:'env',from:[E.x[k]+dir*.62,E.y[k],E.z[k]],to:[E.x[k+1]-dir*.62,E.y[k+1],E.z[k+1]],n:6,delay:.45})}
+  E.agent=MV.agent(S,{group:'env',at:restAt(RUN.last?RUN.last.a:0)});
+  MV.deco(S,{group:'env',spots:[[-10.4,2.6,-.9,.28,'top'],[-5.9,-2.8,.7,.2,'step'],[-10.1,-2,.8,.24,'body'],[-6.2,3.2,-1,.17,'top']]});
+  S.label('<b>环境</b><span> 5 座岛 · 5 台机器</span>',[-8,-3.1,0],{group:'env',title:true});
+  S.box('env',{x:-8,y:.3,w:3.4,h:5.8});
+}
+E.mpos=k=>E.mach[k].pos();
+function envPull(k,r,{delay=0,hop=.45}={}){E.agent.hop(restAt(k),{delay,dur:hop});E.mach[k].pull({delay:delay+hop,dur:Math.max(.12,hop*.7),value:r,scale:2.5})}
+
+/* ---------- 汤普森的信念曲线：每台一行，横轴是“均值可能是多少” ---------- */
+const BX0=-3.3,BW=3.8,VMIN=-2.5,VMAX=3.5,NP=72,BH=.44;
+const bx=v=>BX0+(Math.max(VMIN,Math.min(VMAX,v))-VMIN)/(VMAX-VMIN)*BW;
+const BEL=[];
+function buildBelief(){
+  const C=NV.colors(),ice=C.ice||new THREE.Color(0xF0F9FF),lineM=new THREE.LineBasicMaterial({color:0x334155});
+  const add=o=>{S.add('bel',o);return o};
+  for(let k=0;k<K;k++){
+    const y=P.Q.py(k)-.22;   // 底线：曲线占这一行的高度
+    add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(BX0,y,0),new THREE.Vector3(BX0+BW,y,0)]),lineM));
+    const fg=new THREE.BufferGeometry(),fp=new Float32Array(NP*2*3),idx=[];
+    for(let i=0;i<NP-1;i++){const a=i*2,b=a+1,c=a+2,d=a+3;idx.push(a,c,b,b,c,d)}
+    fg.setAttribute('position',new THREE.BufferAttribute(fp,3));fg.setIndex(idx);
+    const fill=add(new THREE.Mesh(fg,new THREE.MeshBasicMaterial({color:ice,transparent:true,opacity:.16,depthWrite:false,side:THREE.DoubleSide})));fill.frustumCulled=false;
+    const lg=new THREE.BufferGeometry();lg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(NP*3),3));
+    const ln=add(new THREE.Line(lg,new THREE.LineBasicMaterial({color:ice,transparent:true,opacity:.85})));ln.frustumCulled=false;
+    const mu=add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,y,.02),new THREE.Vector3(0,y+BH+.06,.02)]),new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.35})));
+    BEL.push({y,fp,fg,lp:lg.attributes.position,fill,ln,mu});
+  }
+  const top=BEL[0].y+BH+.12,bot=BEL[K-1].y-.08;
+  add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(bx(0),bot,-.01),new THREE.Vector3(bx(0),top,-.01)]),new THREE.LineBasicMaterial({color:0x475569})));
+  [-2,-1,0,1,2,3].forEach(v=>S.label(String(v).replace('-','−'),[bx(v),bot-.2,0],{group:'bel',cls:'sm',minPPU:34}));
+  S.label('<b>信念</b><span> 均值可能在哪</span>',[BX0+BW/2,top+.45,0],{group:'bel',title:true});
+  S.box('bel',{x:BX0+BW/2,y:(top+bot)/2+.2,w:BW,h:top-bot+.9});
+  // 抽样小石子：每行一颗，落在底线上，横坐标是抽到的 θ
+  const geo=new THREE.SphereGeometry(.075,16,10);
+  for(let k=0;k<K;k++){const m=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:0xffffff}));m.userData.nvManual=true;m.visible=false;S.scene.add(m);S.group('th').objs.push(m);PEB.push({m,drop:-9,x:0})}
+  S.onFrame(now=>{const g=S.groups.th,on=g&&g.vis&&now>=g.at,L=RUN.last;
+    PEB.forEach((p,k)=>{const show=on&&!!(L&&L.theta);p.m.visible=show;if(!show)return;
+      const u=Math.min(1,Math.max(0,(now-p.drop)/.45)),y=BEL[k].y+.075+(1-u*u)*.9;p.m.position.set(p.x,y,.05);
+      const win=L.a===k;p.m.scale.setScalar(win?1.6:1)})});
+}
+function setBelief(st){
+  BEL.forEach((b,k)=>{
+    const m=meanOf(st,k),s=sdOf(st,k),fp=b.fp,lp=b.lp.array;
+    for(let i=0;i<NP;i++){const v=VMIN+i/(NP-1)*(VMAX-VMIN),x=bx(v),h=BH*Math.exp(-.5*((v-m)/s)**2);
+      fp[i*6]=x;fp[i*6+1]=b.y+h;fp[i*6+2]=.01;fp[i*6+3]=x;fp[i*6+4]=b.y;fp[i*6+5]=.01;lp[i*3]=x;lp[i*3+1]=b.y+h;lp[i*3+2]=.012}
+    b.fg.attributes.position.needsUpdate=true;b.lp.needsUpdate=true;
+    b.mu.position.x=bx(RUN.mu[k]);
+    const dim=focus!==null&&focus!==k;b.fill.material.opacity=dim?.04:.16;b.ln.material.opacity=dim?.15:.85;
+  });
+}
+function setPebbles(theta,drop){
+  const C=new THREE.Color(),now=NV.clock();
+  PEB.forEach((p,k)=>{if(!theta)return;p.x=bx(theta[k]);NV.signColor(theta[k],2.5,C);p.m.material.color.copy(C);if(drop!==undefined)p.drop=now+drop+k*.05})
+}
+
+/* ---------- 3D ---------- */
+function build(){
+  S=NV.stage($('#stage'),{floor:-3.3});
+  MV.view(S,'raised');
+  buildEnv();
+  const w=(id,o)=>P[id]=NV.wall(S,Object.assign({id,cell:CELL,rows:K,cols:1,y:0},o));
+  w('Q',{x:-4.6,scale:2,mat:'vox',label:'Q',sub:'估计',rowLabels:true});
+  w('B',{x:-3.0,kind:'mag',scale:4,label:'b',sub:'加分'});
+  w('U',{x:-1.6,scale:3,label:'U',sub:'分数 = Q + b'});
+  w('th',{x:1.3,scale:2.5,label:'θ',sub:'抽到的数'});
+  w('pi',{x:3.0,kind:'mag',scale:1,label:'π',sub:'选中概率'});
+  for(let k=0;k<K;k++)nLab.push(S.label('',[P.Q.x+CELL/2+.34,P.Q.py(k),0],{group:'Q',cls:'sm',minPPU:40}));
+  buildBelief();
+  const top=P.pi.h/2+.15;
+  NV.arc(S,{group:'loop',from:[P.pi.x,top],to:[-8,3.5],peak:5.2,color:0x7DD3FC});
+  S.label('按 π 选一台，小球跳过去拉',[(P.pi.x-8)/2,4.8,0],{group:'loop',cls:'lp'});
+  S.box('loop',{x:(P.pi.x-8)/2,y:3.4,w:P.pi.x+8,h:3.8});
+  // 连线
+  const envEnd={pos:r=>E.mpos(r)},belIn={pos:r=>new THREE.Vector3(BX0-.05,P.Q.py(r),0)},belOut={pos:r=>new THREE.Vector3(BX0+BW+.05,P.Q.py(r),0)},id=[];
+  for(let k=0;k<K;k++)id.push([k,0,k,0]);
+  const L=(n,f,t)=>LK[n]=NV.links(S,{from:f,to:t,pairs:id,mode:'fwd',group:n,seed:n.length*31+7});
+  L('lnMQ',envEnd,P.Q);L('lnQpi',P.Q,P.pi);L('lnQU',P.Q,P.U);L('lnBU',P.B,P.U);L('lnUpi',P.U,P.pi);
+  L('lnQB',P.Q,belIn);L('lnBT',belOut,P.th);L('lnTpi',P.th,P.pi);
+  MV.stars(S);
+  S.refit=()=>fitFor(cur);
+  S.hover(e=>{
+    const ms=['Q','B','U','th','pi'].filter(id=>S.visible(id)).map(id=>P[id].mesh);
+    if(S.visible('mu'))ms.push(...E.pil.map(p=>p.mesh));if(S.visible('env'))ms.push(...E.mach.map(m=>m.body));
+    const h=S.pick(e,ms);if(!h)return null;const W=h.object.userData.wall,st=snap(RUN);
+    if(!W){const kp=E.pil.findIndex(p=>p.mesh===h.object),km=E.mach.findIndex(m=>m.body===h.object);return {html:kp>=0?`${kp+1} 号机：μ = ${fmt(RUN.mu[kp])}（智能体看不到）`:`${km+1} 号机：拉过 ${RUN.N[km]} 次`}}
+    const r=Math.floor(h.instanceId/W.cols),b=bonusOf(st,r);
+    if(W.id==='Q')return {html:`Q${NV.sub(r+1)} = ${fmt(st.Q[r],3)}，拉过 ${st.N[r]} 次`};
+    if(W.id==='B')return {html:`b${NV.sub(r+1)} = ${isFinite(b)?fmt(b,3):'∞（还没拉过）'}`};
+    if(W.id==='U')return {html:`U${NV.sub(r+1)} = ${isFinite(b)?fmt(st.Q[r]+b,3):'∞'}`};
+    if(W.id==='th'){const L=RUN.last;return {html:L&&L.theta?`θ${NV.sub(r+1)} = ${fmt(L.theta[r],3)}`:'还没抽过'}}
+    return {html:`π${NV.sub(r+1)} = ${fmt(piOf(st)[r],3)}`};
+  });
+  refresh();
+}
+function showState(st,theta){
+  if(!S)return;
+  const cap=v=>Math.max(-9,Math.min(9,v));
+  P.Q.set(st.Q.map(v=>[v]));P.B.set(st.Q.map((_,k)=>[cap(bonusOf(st,k))]));P.U.set(Uof(st).map(v=>[cap(v)]));
+  const pi=piOf(st);P.pi.set(pi.map(v=>[v]));
+  P.th.set((theta||Array(K).fill(0)).map(v=>[v]));
+  E.pil.forEach((p,k)=>p.set(RUN.mu[k]));
+  ['Q','B','U','th','pi'].forEach(id=>P[id].focus(focus));E.pil.forEach((p,k)=>p.focus(focus===null||focus===k));
+  setBelief(st);
+  const dimRow=r=>focus!==null&&r!==focus,U=Uof(st).map(cap);
+  LK.lnMQ.weights(st.Q.slice(),dimRow);LK.lnQpi.weights(pi,dimRow);LK.lnQU.weights(st.Q.slice(),dimRow);
+  LK.lnBU.weights(st.Q.map((_,k)=>cap(bonusOf(st,k))),dimRow);LK.lnUpi.weights(U.map((u,k)=>pi[k]?u:0),dimRow);
+  LK.lnQB.weights(st.Q.map((_,k)=>meanOf(st,k)),dimRow);LK.lnBT.weights((theta||Array(K).fill(0)).slice(),dimRow);
+  LK.lnTpi.weights((theta||Array(K).fill(0)).slice(),dimRow);
+  nLab.forEach((L,k)=>{L.el.textContent='n='+st.N[k]});
+}
+function refresh(){
+  if(S){const L=RUN.last;showState(snap(RUN),L&&L.theta);setPebbles(L&&L.theta);if(!E.agent.busy())E.agent.place(restAt(L?L.a:0))}
+  ui();drawInset();
+}
+function finishAnim(){if(timers.length){timers.forEach(clearTimeout);timers=[];refresh()}}
+/* 拉一次：按这种方法的顺序依次发生，最后才更新 Q 和信念 */
+function pullAnimated(){
+  finishAnim();const pre=snap(RUN);RUN.pull();
+  if(!S||NV.RM){refresh();return}
+  const L=RUN.last,a=L.a,C=NV.colors(),vis=id=>S.group(id).vis,at=(f,s)=>timers.push(setTimeout(f,s*1000));
+  const done=()=>{timers=[];refresh();if(vis('Q'))P.Q.flash()};
+  let t=0;
+  if(cfg.method==='ts'&&vis('th')){
+    setPebbles(L.theta,0);
+    for(let k=0;k<K;k++)S.spark(new THREE.Vector3(bx(L.theta[k]),P.Q.py(k)+.08,.05),P.th.pos(k,0),{delay:.5+k*.05,dur:.5,color:NV.flowColor(L.theta[k],'fwd')});
+    at(()=>{P.th.set(L.theta.map(v=>[v]));LK.lnTpi.weights(L.theta.slice())},1.05);t=1.1;
+    S.spark(P.th.pos(a,0),P.pi.pos(a,0),{delay:t,dur:.5,color:C.fwd});t+=.55;
+  }else if(cfg.method==='ucb'&&vis('U')){
+    for(let k=0;k<K;k++){S.spark(P.Q.pos(k,0),P.U.pos(k,0),{dur:.55,color:NV.flowColor(pre.Q[k],'fwd')});S.spark(P.B.pos(k,0),P.U.pos(k,0),{dur:.55,color:C.fwd})}
+    t=.6;S.spark(P.U.pos(a,0),P.pi.pos(a,0),{delay:t,dur:.5,color:C.fwd});t+=.55;
+  }else if(vis('pi')&&vis('Q')){
+    S.spark(P.Q.pos(a,0),P.pi.pos(a,0),{dur:.5,color:C.fwd});t=.55;
+  }
+  if(vis('loop')){S.spark(P.pi.pos(a,0),E.mpos(a),{delay:t,dur:.55,color:C.fwd});t+=.5}
+  if(vis('env')){envPull(a,L.r,{delay:t});t+=.7}
+  if(vis('Q'))S.spark(E.mpos(a),P.Q.pos(a,0),{delay:t,dur:.75,color:NV.flowColor(L.r,'fwd')});
+  at(done,t+.8);
+}
+function fitFor(i){
+  const s=STEPS[i];if(s.all)return S.fitAll();
+  const fo=s.fo.filter(id=>!ONLY[id]||ONLY[id]===cfg.method);
+  if(!s.inset)return S.fit(fo);
+  S.boxes.pad={x:-12.6,y:6.4,w:.1,h:.1};const f=S.fit([...fo,'pad']);delete S.boxes.pad;return f;   // 给左上角的小图让出位置
+}
+function setMethod(m){cfg.method=m;training=false;newRun(60)}
+function go(i,{anim}){
+  finishAnim();cur=i;const s=STEPS[i];
+  if(s.method&&s.method!==cfg.method)setMethod(s.method);
+  if(s.compare)ensureCompare();
+  if(S){
+    GROUPS.forEach(id=>{
+      if(!onAt(id,i)){S.show(id,false);return}
+      const intro=introOf(id);
+      S.show(id,true,!anim?-1:s.all?.15:intro===i?(id.startsWith('ln')?.15:['B','U','th','pi'].includes(id)?.9:.15):-1);
+    });
+    S.clearSparks();
+  }
+  if(s.pull){if(anim&&S)pullAnimated();else{RUN.pull();refresh()}}
+  else{refresh();if(S&&anim&&s.fl)s.fl.forEach(n=>{if(onAt(n,i))LK[n].spark(0,2,k=>focus===null||k===focus)})}
+  if(S)S.fly(fitFor(i));
+  setInset();ui(true);
+}
+
+try{if(window.THREE&&THREE.OrbitControls&&window.NV&&window.MV){build();$('#load').remove()}}catch(e){S=null;console.error(e)}
+if(!S)$('#load').textContent='3D 视图加载失败，公式、代码和读数仍可使用。';
+const ctl=NV.steps({steps:STEPS,dots:$('#dots'),prev:$('#prev'),next:$('#next'),play:$('#play'),onGo:go});
+ctl.start();
+$('#ov').addEventListener('click',()=>{ctl.setPlay(false);ctl.go(0)});
+
+/* ---------- 控件 ---------- */
+$('#chips').innerHTML=['全部',1,2,3,4,5].map((t,k)=>`<button type="button" data-f="${k-1}" aria-pressed="${k===0}">${t}</button>`).join('');
+$('#chips').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;finishAnim();focus=+b.dataset.f<0?null:+b.dataset.f;$$('#chips button').forEach(x=>x.setAttribute('aria-pressed',x===b));refresh();ui(true)});
+function syncCtl(){
+  $('#sEps').value=cfg.eps;$('#vEps').textContent=fmt(cfg.eps);$('#sC').value=cfg.c;$('#vC').textContent=fmt(cfg.c,1);
+  $$('[data-sp]').forEach(b=>b.classList.toggle('on',b.dataset.sp===cfg.speed));
+  $$('[data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===cfg.method));
+}
+syncCtl();
+$$('[data-m]').forEach(b=>b.addEventListener('click',()=>{
+  const m=b.dataset.m;if(m===cfg.method)return;ctl.setPlay(false);
+  if(STEPS[cur].method)ctl.go(firstOf[m],false);else{setMethod(m);go(cur,{anim:false})}
+  syncCtl();
+}));
+let cmpT=0;   // 拖滑块时等手停下再重算 200 次的比较
+const laterCompare=()=>{clearTimeout(cmpT);if(STEPS[cur].compare)cmpT=setTimeout(()=>{ensureCompare();drawInset();ui(true)},180)};
+$('#sEps').addEventListener('input',e=>{cfg.eps=+e.target.value;RUN.eps=cfg.eps;syncCtl();laterCompare();refresh();ui(true)});
+$('#sC').addEventListener('input',e=>{cfg.c=+e.target.value;RUN.c=cfg.c;syncCtl();laterCompare();refresh();ui(true)});
+$$('[data-sp]').forEach(b=>b.addEventListener('click',()=>{cfg.speed=b.dataset.sp;syncCtl()}));
+$('#bPull').addEventListener('click',()=>{training=false;setInset();pullAnimated();ui(true)});
+$('#bReset').addEventListener('click',()=>{finishAnim();training=false;newRun(0);refresh();setInset();ui(true)});
+$('#bNew').addEventListener('click',()=>{finishAnim();training=false;cfg.seedE+=10;cfg.seedA+=10;mu0=machines(cfg.seedE*977+13);CMP=null;cmpKey='';newRun(0);if(STEPS[cur].compare)ensureCompare();refresh();setInset();ui(true)});
+$('#bTrain').addEventListener('click',()=>{finishAnim();training=!training;runTo=Infinity;accP=0;setInset();ui(true)});
+$('#bCmp').addEventListener('click',()=>{finishAnim();ctl.setPlay(false);ctl.go(STEPS.length-1,false)});
+const HARD=[.3,.9,-.6,1.7,-.2];
+const SCN={c0:{method:'ucb',c:0,mu:HARD,seedE:52,seedA:152},ts:{method:'ts',mu:HARD,seedE:52,seedA:152},c1:{method:'ucb',c:1,eps:.1,mu:null,seedE:1,seedA:2,cmp:1}};
+$$('[data-try]').forEach(b=>b.addEventListener('click',()=>{
+  const sc=SCN[b.dataset.try];finishAnim();ctl.setPlay(false);
+  if(sc.c!==undefined)cfg.c=sc.c;if(sc.eps!==undefined)cfg.eps=sc.eps;cfg.seedE=sc.seedE;cfg.seedA=sc.seedA;cfg.speed='fast';
+  mu0=sc.mu?sc.mu.slice():machines(20261217);CMP=null;cmpKey='';cfg.method=sc.method;
+  focus=null;$$('#chips button').forEach((x,k)=>x.setAttribute('aria-pressed',k===0));
+  newRun(0);ctl.go(STEPS.length-1,false);syncCtl();
+  if(!sc.cmp){training=true;runTo=1000;accP=0}
+  setInset();ui(true);
+  $('#stage').scrollIntoView({behavior:NV.RM?'auto':'smooth',block:'center'});
+}));
+
+/* ---------- 连续拉 ---------- */
+let accP=0,lastT=NV.clock();
+(function tick(){
+  requestAnimationFrame(tick);const now=NV.clock(),dt=Math.min(.1,now-lastT);lastT=now;
+  if(!training)return;
+  accP+=dt*(cfg.speed==='fast'?60:3);let n=0;
+  while(accP>=1&&n<20&&RUN.t<runTo&&RUN.t<5000){RUN.pull();accP-=1;n++}
+  if(n){
+    if(S&&!NV.RM){const a=RUN.last.a,C=NV.colors(),fast=cfg.speed==='fast',d=fast?.45:.7;
+      if(S.group('env').vis)envPull(a,RUN.last.r,{hop:fast?.1:.3});
+      if(S.group('loop').vis)S.spark(P.pi.pos(a,0),E.mpos(a),{dur:d,color:C.fwd});
+      if(S.group('Q').vis)S.spark(E.mpos(a),P.Q.pos(a,0),{delay:fast?.1:.4,dur:d,color:NV.flowColor(RUN.last.r,'fwd')});
+      if(!fast&&RUN.last.theta)setPebbles(RUN.last.theta,0);}
+    refresh();
+  }
+  if(RUN.t>=runTo||RUN.t>=5000){training=false;setInset();ui(true)}
+})();
+}
+</script>
+</body>
+</html>

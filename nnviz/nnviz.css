@@ -1,0 +1,151 @@
+/* nnviz.css — 深色科幻风交互教学页的公共样式（与 nnviz.js 配套）
+   配色和版式来自「从 y = kx + b 到 Transformer」系列页面。
+   需要的字体（Google Fonts）：Instrument Sans 400/600、JetBrains Mono 400、Noto Sans SC 400/600/900、Sofia Sans Condensed 800 */
+
+/* ---------- 配色令牌 ---------- */
+:root{
+  color-scheme:dark;
+  --bg:#060A14;      /* 深空底色 */
+  --band:#0A1222;    /* 底部色带 */
+  --hud:rgba(12,18,32,.84);  /* 半透明面板 */
+  --bd:#1E293B;--bd2:#334155;
+  --ink:#E2E8F0;--mute:#94A3B8;
+  --pos:#38BDF8;     /* 正数：冰蓝 */
+  --neg:#F97316;     /* 负数：琥珀橙 */
+  --ice:#F0F9FF;     /* 冰白：中性数值、真实值 */
+  --res:#34D399;     /* 更新、残差连接：青绿 */
+  --acc:#00F2A9;     /* 强调：当前步骤、实时数值、链接 */
+  --e2:#A78BFA;      /* 第二组（第二个注意力头等）：紫 */
+  --gp:#F43F5E;--gn:#C084FC;  /* 反向梯度粒子：品红 / 电光紫 */
+  --fwd:#7DD3FC;     /* 前向粒子 */
+}
+*{box-sizing:border-box;min-width:0}
+html{background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Instrument Sans","Noto Sans SC",system-ui,sans-serif;overflow-x:clip}
+[hidden]{display:none!important}
+
+/* ---------- 版式 ---------- */
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Sofia Sans Condensed","Noto Sans SC",sans-serif;font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,52px);margin-bottom:12px}
+header.band{padding-bottom:8px}
+header p{margin:0;max-width:68ch;color:var(--mute)}
+.main .in{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:clamp(16px,2.5vw,32px);align-items:start}
+@media(max-width:980px){.main .in{grid-template-columns:minmax(0,1fr)}}
+
+/* ---------- 按钮 ---------- */
+button{font:inherit;font-size:15px;font-weight:600;min-height:44px;padding:0 16px;border-radius:8px;border:1.5px solid var(--bd2);background:transparent;color:var(--ink);cursor:pointer}
+button:hover:not(:disabled){border-color:var(--mute)}
+button.pri{background:var(--acc);border-color:var(--acc);color:#04140F}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.35;cursor:default}
+
+/* ---------- 3D 舞台 ---------- */
+.stage{position:relative;height:clamp(380px,62vh,680px);background:var(--bg);overflow:hidden;border-radius:12px;border:1px solid var(--bd);touch-action:none}
+@media(max-width:600px){.stage{height:max(340px,52vh)}}
+.stage canvas{display:block}
+.stage .load{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:var(--mute)}
+.nv-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.nv-tip{position:absolute;left:0;top:0;pointer-events:none;background:rgba(12,18,32,.95);border:1px solid var(--bd2);color:var(--ink);font-size:13px;padding:6px 10px;border-radius:6px;white-space:nowrap;z-index:3}
+.inset{position:absolute;left:10px;top:10px;width:min(250px,48%);background:rgba(6,10,20,.86);border:1px solid var(--bd);border-radius:8px;padding:6px 8px 4px;pointer-events:none;z-index:2}
+.inset p{margin:0 0 2px;font-size:13px;color:var(--mute)}
+.inset svg{display:block;width:100%;height:auto}
+
+/* 3D 标签：投影到屏幕上的 HTML */
+.lb{position:absolute;left:0;top:0;white-space:nowrap;font-size:13px;line-height:1.2;color:var(--ink);text-shadow:0 0 4px #060A14,0 0 2px #060A14}
+.lb b{font-weight:600}
+.lb em{font-style:normal;color:var(--acc);font-variant-numeric:tabular-nums}
+.lb.sm{color:var(--mute)}                                   /* 行号、坐标刻度 */
+.lb.ac{color:var(--acc);font-weight:600;font-size:14px}     /* 强调：当前直线、当前值 */
+.lb.vi{color:var(--e2);font-weight:600;font-size:14px}      /* 第二组 */
+.lb.res{color:var(--res);font-weight:600}                   /* 残差连接 */
+.lb.ch{font-size:16px;font-weight:600;color:var(--ice)}  /* 字块上的字 */
+.lb.op{font:800 28px/1 "Sofia Sans Condensed",sans-serif;color:var(--res)}  /* ⊕ 之类的大符号 */
+.lb.pred{font-size:15px;background:rgba(224,242,254,.1);border:1px solid rgba(240,249,255,.7);color:var(--ice);padding:4px 10px;border-radius:6px;font-weight:600}  /* 预测结果 */
+.lb.tag{pointer-events:auto;font-size:13px;font-weight:600;color:var(--acc);background:rgba(0,242,169,.1);border:1px solid rgba(0,242,169,.7);padding:3px 9px;border-radius:999px;text-decoration:none;text-shadow:none}  /* 回扣：点回前面的层 */
+.lb.tag:hover{background:rgba(0,242,169,.24)}
+.lb.far span{display:none}  /* 镜头远时只留标题，不留副标题 */
+
+/* ---------- 步骤条 ---------- */
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.dots{display:flex;flex:1 1 200px;gap:3px}
+.dots button{flex:1;min-width:0;padding:0;border:0;background:none;min-height:44px;display:flex;align-items:center;border-radius:0}
+.dots button::after{content:"";display:block;width:100%;height:6px;border-radius:3px;background:var(--bd)}
+.dots button.on::after{background:#475569}
+.dots button.cur::after{background:var(--acc);height:12px;box-shadow:0 0 10px rgba(0,242,169,.5)}
+.key{font-size:13px;color:var(--mute);margin:6px 0 0}
+.key i{display:inline-block;width:11px;height:11px;border-radius:2px;vertical-align:-1px;margin:0 4px 0 2px}
+
+/* ---------- 控制区 ---------- */
+.ctrl{margin-top:14px;background:var(--hud);border:1px solid var(--bd);border-radius:12px;padding:14px 16px;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:10px 28px}
+@media(max-width:760px){.ctrl{grid-template-columns:minmax(0,1fr)}}
+.rd{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding-bottom:10px;border-bottom:1px solid var(--bd)}
+.rd span{display:block;font-size:13px;color:var(--mute)}
+.rd output{display:block;font:800 clamp(24px,2.6vw,32px)/1.1 "Sofia Sans Condensed","Noto Sans SC",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rd .big output{color:var(--acc)}
+.row{display:grid;grid-template-columns:22px minmax(0,1fr) 58px;align-items:center;gap:10px;min-height:44px}
+.sym{font:italic 20px "Times New Roman",serif;text-align:center}
+.row output{text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;background:transparent;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--track,#1E293B)}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:var(--track,#1E293B)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-7px;border-radius:50%;background:var(--acc);border:3px solid #060A14;box-shadow:0 0 0 1px var(--acc)}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--acc);border:3px solid #060A14}
+.btns,.seg{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.seg>span{font-size:14px;color:var(--mute);margin-right:4px}
+.seg button{font-size:14px;padding:0 12px}
+.seg button.on{border-color:var(--acc);color:var(--acc)}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chips button{min-width:44px;padding:0 10px;font-size:15px}
+.chips button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+.status{margin:10px 0 0;font-size:14px;color:var(--mute);min-height:3em}
+.status b{color:var(--ink)}
+.status.bad b{color:var(--neg)}
+
+/* ---------- 右侧讲解面板 ---------- */
+.panel{background:var(--hud);border:1px solid var(--bd);border-radius:12px;padding:20px 22px}
+.cnt{color:var(--mute);font-size:14px}
+.panel h2{font-size:clamp(30px,3.4vw,40px);margin:4px 0 12px}
+.panel>p{margin:0 0 12px}
+.fx{background:rgba(56,189,248,.07);border:1px solid var(--bd);padding:8px 14px;border-radius:8px;margin-bottom:12px}
+.fx div{overflow-x:auto;overflow-y:hidden;padding:6px 0}
+.fx div+div{border-top:1px solid var(--bd)}
+math{font-family:"STIX Two Math","Cambria Math","Latin Modern Math",math;font-size:1em}
+.fw{font-size:15px;color:var(--mute);border-top:1px solid var(--bd);padding-top:12px;margin:0}
+.fw b{color:var(--res);font-weight:600}
+.back{border-top:1px solid var(--bd);padding-top:12px;margin:0 0 14px}
+.back .bh{margin:0 0 4px;font-size:14px;font-weight:600;color:var(--res)}
+.back .bi{margin:0;padding:5px 0}
+.back .bi a{color:var(--acc);font-weight:600;text-decoration:none}
+.back .bi a:hover{text-decoration:underline}
+.back .bi span{display:block;font-size:14px;color:var(--mute)}
+
+/* ---------- 代码面板 ---------- */
+.code{margin-top:16px;background:var(--hud);border:1px solid var(--bd);border-radius:12px;overflow:hidden}
+.code .ch{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;padding:8px 8px 8px 16px;border-bottom:1px solid var(--bd)}
+.code .ch span{color:var(--mute);font-size:14px;flex:1 1 220px}
+.code pre{margin:0;padding:12px 0;overflow-x:auto;font:13px/1.7 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;color:#CBD5E1}
+.code .ln{display:block;padding:0 16px 0 13px;border-left:3px solid transparent;white-space:pre;min-height:1.7em}
+.code .ln.hl{background:rgba(0,242,169,.09);border-left-color:var(--acc)}
+.code .kw{color:#7DD3FC}.code .cm{color:#64748B}.code .lv{color:var(--acc)}
+
+/* ---------- 底部色带：小实验、零件表、课程导航 ---------- */
+.flow{background:var(--band);border-top:1px solid var(--bd);margin-top:clamp(28px,4vw,56px)}
+.flow h2{font-size:clamp(28px,3.6vw,40px);margin-bottom:16px}
+.cols2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,5vw,72px)}
+@media(max-width:860px){.cols2{grid-template-columns:minmax(0,1fr)}}
+.tries{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.tries li{background:var(--hud);border:1px solid var(--bd);border-radius:12px;padding:14px 16px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;align-items:center;color:var(--mute);font-size:15px}
+.tries b{display:block;color:var(--ink);font-size:16px}
+@media(max-width:520px){.tries li{grid-template-columns:minmax(0,1fr)}}
+.parts div{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:12px;padding:10px 0;border-bottom:1px solid var(--bd);font-size:15px}
+.parts b{color:var(--acc);font-weight:600}
+.parts span{color:var(--mute)}
+.crs{display:grid;gap:8px}
+.crs a,.crs p{display:grid;grid-template-columns:4.2em minmax(0,1fr);gap:12px;align-items:center;margin:0;padding:12px 16px;border:1px solid var(--bd);border-radius:10px;background:var(--hud);text-decoration:none;color:var(--ink)}
+.crs a:hover,.crs .here{border-color:var(--acc)}
+.crs b{font:800 22px/1 "Sofia Sans Condensed","Noto Sans SC",sans-serif;color:var(--acc)}
+.crs span{color:var(--mute);font-size:15px}
+.note{font-size:15px;margin:20px 0 0;color:var(--mute)}
+.note a{color:var(--acc)}

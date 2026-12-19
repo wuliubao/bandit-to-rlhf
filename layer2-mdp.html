@@ -184,7 +184,7 @@ window.RL2={cfg,get RUN(){return RUN},get EP(){return EP},reset,runEp,exactV,Ves
 /* ---------- 步骤 ---------- */
 let cur=0,S=null,training=false,runTo=Infinity,timers=[],playing=false,quiet=false,shown=Infinity;
 const P={},LK={},E={},TRL=[];
-const GROUPS=['env','pol','r','gk','c','G','P','V','lnCG'];
+const GROUPS=['env','pol','r','gk','c','G','P','V','lnER','lnRC','lnGC','lnCG','lnGV'];
 const STEPS=[
 {t:'全程总览',all:1,code:[],
  d:'第0、1层每次选择都从头来过。这一层换成一条走廊：小球站在哪块石板上就是状态，往左往右是动作，走一步换一个状态，走到头才拿到奖励。一局的奖励按 γ 打折加起来是回报 G；地面一打滑，每局的 G 都不一样，取平均就是这个状态的价值 V(s)。',
@@ -198,11 +198,11 @@ const STEPS=[
  d:'在每块石板上能做两个动作：往左、往右。在每个状态选哪个动作，就是策略 π(a | s)，画成石板上的箭头，越亮概率越大。先用最简单的“一直往右”，右边的「策略」可以换成“一直往左”或“随便走”（左右各一半）。走一步，状态就跟着变：s′ = s + a。',
  f:()=>{const pr=PIR[cfg.pol];return ['A = \\{\\leftarrow,\\ \\rightarrow\\},\\qquad s\' = s + a',`\\pi(\\rightarrow \\mid s) = ${live(pr,1)},\\quad \\pi(\\leftarrow \\mid s) = ${live(1-pr,1)}`]},
  fw:'第0层的 π 是选哪台机器的概率，这里每个状态各有一份。第3层会把箭头改成指向价值高的一边，这就是“改进策略”。'},
-{t:'一局：轨迹和奖励',show:['r'],fo:['env','r'],code:[10,12,13],p:0,ep:1,
+{t:'一局：轨迹和奖励',show:['r','lnER'],fo:['env','r'],code:[10,12,13],p:0,ep:1,
  d:'从起点一直走到终点叫一局。一路上的状态、动作、奖励排成一串，叫轨迹。右边这条奖励带，每格是一步拿到的奖励，上面的小字是这一步走到了哪块石板（橙色是打滑）。中间的石板都是 0，只有最后一步走进终点才拿到奖励：好坏要等到最后才知道，这是“一串决策”和老虎机最大的不同。',
  f:()=>{const e=EP;return ['\\tau = (s_0,\\ a_0,\\ r_1,\\ s_1,\\ a_1,\\ r_2,\\ \\ldots)',e?`r = (${e.rews.slice(0,8).map(v=>live(v,0)).join(',\\ ')}${e.T>8?',\\ \\ldots':''}),\\quad T = ${e.T}`:'r = (\\ldots)']},
  fw:'奖励推迟到来，前面那几步到底有没有功劳？这叫信用分配。第4层的 TD、第9层的优势函数都在回答它。'},
-{t:'回报 G：越远的打越多折',show:['gk','c','G','lnCG'],fo:['r','gk','c','G'],code:[11,14,15,16],p:0,
+{t:'回报 G：越远的打越多折',show:['gk','c','G','lnRC','lnGC','lnCG'],fo:['r','gk','c','G'],code:[11,14,15,16],p:0,
  d:'把一局的奖励加起来就是回报 G，但越往后的奖励打越多的折：第 k 步的奖励乘上 γ 的 k − 1 次方。中间一行是这些折扣，越往右越暗；下面一行是打完折的奖励，全部加起来就是右边的 G。课程里拿存钱打比方：将来的 100 元不如现在的 100 元值钱，γ 就是这个打折的比例。',
  f:()=>{const e=EP,g=cfg.gamma;if(!e||!e.done)return ['G = \\sum_{k=0}^{T-1} \\gamma^k\\, r_{k+1}'];
    return ['G = r_1 + \\gamma r_2 + \\gamma^2 r_3 + \\cdots = \\sum_{k} \\gamma^k\\, r_{k+1}',`G = ${tx(g)}^{${e.T-1}} \\times ${e.rend} = ${live(epG())}`]},
@@ -216,7 +216,7 @@ const STEPS=[
  d:'现在让地面打滑：每走一步，有 p 的概率脚下一滑，走反了。同样是“一直往右”，有时第一步就滑进左头，回报只有 1；有时一路顺利，回报 6.56；中间滑几次，回报就更小。走廊下面这一行是状态转移概率 P(s′ | s, a)：这是环境的规则，智能体看不到。下一步去哪只看现在在哪、做了什么，和之前怎么走过来的无关，这叫马尔可夫性质。',
  f:()=>[`P(s + a \\mid s,\\ a) = 1 - p = ${live(1-cfg.p)}`,`P(s - a \\mid s,\\ a) = p = ${live(cfg.p)}`,'\\text{MDP} = (S,\\ A,\\ P,\\ R,\\ \\gamma)'],
  fw:'第3层的动态规划要知道 P 才能算；第4层起不知道 P，只能一局局去试。'},
-{t:'价值 V(s)：回报的平均',show:['V'],fo:['env','V'],code:[17],p:.2,inset:'avg',ep:1,prefill:'all',
+{t:'价值 V(s)：回报的平均',show:['V','lnGV'],fo:['env','V'],code:[17],p:.2,inset:'avg',ep:1,prefill:'all',
  d:'回报每局都不一样，那就取平均：从状态 s 出发的回报的平均，叫 s 的价值 V(s)。第0层的 Q 是一台机器奖励的平均，V 是一个状态回报的平均。石板上的实心石柱是跑出来的平均，半透明的外壳是真实的 V。每个起点都跑上几百局，实心柱就长到外壳那么高。',
  f:()=>{const s=cfg.start||(EP?EP.s0:1),X=exactV();return ['V(s) = \\mathbb E\\,[\\,G \\mid s_0 = s\\,]','V(s) \\approx \\frac{G^1 + G^2 + \\cdots + G^n}{n}',`V(${s}) \\approx ${live(Vest(s))},\\ \\text{真实 } ${tx(X[s])},\\ n = ${RUN.eps[s].length}`]},
  fw:'这一层是先跑完一局再平均。第3层用 P 和 R 直接把 V 算出来，不用跑；第4层边走边学，用 r + γV(s′) 当目标。'}
@@ -321,6 +321,28 @@ function drawInset(){
 }
 
 /* ---------- 3D ---------- */
+/* ---------- 会变的连线：端点跟着这一局、这一格变（样子和 NV.links 一样） ---------- */
+// n 条线的位置；set([{a, b, w, dim}]) 重新连，没用上的线不画；颜色看 w 的正负，亮度看 |w| / 最大值
+function dynLinks(S,group,n,seed){
+  if(!S._lnm)S._lnm=new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.42,blending:THREE.AdditiveBlending,depthWrite:false});
+  const SEG=14,pos=new Float32Array(n*SEG*6),col=new Float32Array(n*SEG*6),rr=NV.rng(seed||11),off=[...Array(n)].map(()=>[(rr()-.5)*.6,.15+(rr()-.5)*.5]);
+  const ge=new THREE.BufferGeometry();ge.setAttribute('position',new THREE.BufferAttribute(pos,3));ge.setAttribute('color',new THREE.BufferAttribute(col,3));
+  const ls=new THREE.LineSegments(ge,S._lnm);ls.frustumCulled=false;S.add(group,ls);
+  const D={items:[]},cq=new THREE.Vector3(),tc=new THREE.Color(),m=new THREE.Vector3();
+  D.set=items=>{
+    D.items=items.slice(0,n);const mx=Math.max(1e-9,...D.items.map(t=>Math.abs(t.w)));
+    for(let i=0;i<n;i++){const t=D.items[i],base=i*SEG*2;
+      if(!t){col.fill(0,base*3,(base+SEG*2)*3);continue}
+      m.copy(t.a).add(t.b).multiplyScalar(.5);m.y+=off[i][0];m.z+=off[i][1];
+      for(let s=0;s<SEG;s++)for(let e=0;e<2;e++){const u=(s+e)/SEG,k=1-u;cq.copy(t.a).multiplyScalar(k*k).addScaledVector(m,2*k*u).addScaledVector(t.b,u*u);pos.set([cq.x,cq.y,cq.z],(base+s*2+e)*3)}
+      tc.copy(NV.flowColor(t.w,'fwd')).multiplyScalar((.18+.82*Math.pow(Math.min(1,Math.abs(t.w)/mx),.8))*(t.dim?.06:1));
+      for(let v=0;v<SEG*2;v++)col.set([tc.r,tc.g,tc.b],(base+v)*3);
+    }
+    ge.attributes.position.needsUpdate=true;ge.attributes.color.needsUpdate=true;return D;
+  };
+  D.spark=(delay=0,per=2)=>{D.items.forEach(t=>{if(t.dim)return;for(let k=0;k<per;k++)S.spark(t.a,t.b,{delay:delay+Math.random()*.55,color:NV.flowColor(t.w,'fwd')})})};
+  return D;
+}
 const CW=.46,TX=1.7,YR=1.45,YG=.5,YC=-.45;
 function build(){
   S=NV.stage($('#stage'),{floor:-3.4});
@@ -353,6 +375,12 @@ function build(){
   E.more=S.label('',[TX+TC*CW/2+.2,YR+.42,0],{group:'r',cls:'tr',minPPU:30});
   const pairs=[];for(let k=0;k<TC;k++)pairs.push([0,k,0,0]);
   LK.CG=NV.links(S,{from:P.c,to:P.G,pairs,mode:'fwd',group:'lnCG',seed:17});
+  // 打折：奖励和折扣按列相乘，得到打完折的奖励
+  const col=[];for(let k=0;k<TC;k++)col.push([0,k,0,k]);
+  LK.RC=NV.links(S,{from:P.r,to:P.c,pairs:col,mode:'fwd',group:'lnRC',seed:23});
+  LK.GC=NV.links(S,{from:P.gk,to:P.c,pairs:col,mode:'fwd',group:'lnGC',seed:29});
+  // 会变的连线：第 k 步踩到的那块石板 → 奖励带第 k 格；回报 → 起点那根石柱
+  LK.ER=dynLinks(S,'lnER',TC,31);LK.GV=dynLinks(S,'lnGV',1,37);
   MV.stars(S);
   S.refit=()=>fitFor(cur);
   S.hover(e=>{
@@ -379,6 +407,9 @@ function showTape(upto,cUpto,gOn){
   const done=e&&e.done&&n>=e.T&&gOn!==false;P.G.set([done?epG():0]);
   E.more.el.textContent=e&&e.T>TC&&n>TC?`…还有 ${e.T-TC} 步`:'';
   LK.CG.weights(cc.slice());
+  const dimK=k=>k>=n;LK.RC.weights(rr.slice(),dimK);LK.GC.weights(Array.from({length:TC},(_,k)=>Math.pow(g,k)),dimK);
+  const its=[];for(let k=0;k<n&&k<TC;k++)its.push({a:E.G.pos(0,e.states[k+1],.15),b:P.r.pos(0,k),w:e.rews[k]||.05});LK.ER.set(its);
+  LK.GV.set(e&&e.done&&n>=e.T?[{a:P.G.pos(0,0),b:E.Ve.pos(0,e.s0),w:epG()}]:[]);
 }
 function setP(s,a){const v=Array(N).fill(0);if(s!==null&&!term(s)){v[s+a]+=1-cfg.p;v[s-a]+=cfg.p}P.P.set(v)}
 function showEnv(){

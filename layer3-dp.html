@@ -189,8 +189,8 @@ window.RL3={cfg,get ST(){return ST},reset,sweep,commit,improve,greedy,uniform,sw
 
 /* ---------- 步骤 ---------- */
 let cur=0,S=null,running=false,timers=[],busy=false,quiet=false;
-const P={},E={},LB={};
-const GROUPS=['env','Pl','pol','V','Vk','Q','pw','Vn','loop'];
+const P={},E={},LB={},LK={};
+const GROUPS=['env','Pl','pol','V','Vk','Q','pw','Vn','loop','lnVQ','lnQV','lnFV'];
 const STEPS=[
 {t:'全程总览',all:1,code:[],
  d:'规则全都知道时，价值不用一局局去跑，可以直接算。左边是课程第 01 讲的网格世界，石柱是每格的价值，箭头是策略；右边是计算：拿上一轮的价值表，对每一格套一次贝尔曼方程，得到这一轮的表，再抄回去，一轮轮扫到不再变化。',
@@ -200,12 +200,12 @@ const STEPS=[
  d:'3 行 4 列的网格，右上角是终点，走进去 +1；它下面是陷阱，掉进去 −1，两个都是走进去就结束；中间那块石墩走不进去，撞上去或撞墙就留在原地。别的格子每走一步扣 0.02，课程里说是“模拟耗电”。地面还会打滑：想往上走，0.8 的概率真往上，各有 0.1 的概率滑到左右两边，绿框那一格标出了往上走会去哪。',
  f:()=>['R(\\text{终点}) = +1,\\quad R(\\text{陷阱}) = -1','R(\\text{其余}) = c = '+live(cfg.c),`P(s' \\mid s, \\uparrow):\\ \\ \\text{上 } ${live(1-cfg.p,1)},\\ \\ \\text{左右各 } ${live(cfg.p/2,2)}`,'\\gamma = '+live(cfg.gamma)],
  fw:'动态规划要求 P 和 R 全都知道，这在现实里很少见：第4层起就不要这个假设，只能一局局去试。'},
-{t:'贝尔曼方程：一格的价值',show:['pol','Vk','Q','pw'],fo:['env','Vk','Q','pw'],code:[9,10,11,17],method:'eval',bell:1,
+{t:'贝尔曼方程：一格的价值',show:['pol','Vk','Q','pw','lnVQ','lnQV'],fo:['env','Vk','Q','pw'],code:[9,10,11,17],method:'eval',bell:1,
  d:'一格的价值怎么算？对每个动作，先算“走一步拿的奖励 + γ × 下一格的价值”，按打滑的概率取平均，叫 Q(s, a)，中间那一行就是绿框这一格的四个 Q。再按策略给每个动作的概率加权，就是这一格的价值。这里策略是“随便走”，四个方向各 0.25；V<sub>k</sub> 那张表已经是算好的价值，套进去两边正好相等，这就是贝尔曼方程。',
  f:()=>{const i=cfg.focus,V=ST.V,q=qs(V,i),pi=ST.pi[i];let v=0;for(let a=0;a<4;a++)v+=pi[a]*q[a];
    return ['Q(s,a) = \\sum_{s\'} P(s\' \\mid s,a)\\,[\\,R(s\') + \\gamma V(s\')\\,]','V(s) = \\sum_a \\pi(a \\mid s)\\, Q(s,a)',`Q = (${q.map(x=>live(x)).join(',\\ ')})`,`\\textstyle\\sum \\pi Q = ${live(v)},\\quad V(s) = ${tx(V[i])}`]},
  fw:'Q(s, a) 是“在这一格先做动作 a，之后按策略走”的价值。第5层起不知道 P，Q 只能边走边学。'},
-{t:'策略评估：一轮一轮扫',show:['Vn','loop','V'],fo:['env','Vk','Q','pw','Vn'],code:[12,13,14,15,16,17,18,19,20,21],method:'eval',run:'eval',inset:1,
+{t:'策略评估：一轮一轮扫',show:['Vn','loop','V','lnFV'],fo:['env','Vk','Q','pw','Vn'],code:[12,13,14,15,16,17,18,19,20,21],method:'eval',run:'eval',inset:1,
  d:'不知道价值的时候，先全设成 0。每一轮，用上一轮的表（左）给每格套一次贝尔曼方程，填进这一轮的表（右），全部算完再抄回左边，石柱跟着长高。一轮比一轮变化小，变化小于 0.0001 就算收敛。“随便走”的策略要 43 轮，大部分格子价值是负的：随便走很容易掉进陷阱。',
  f:()=>{const i=cfg.focus;return ['V_{k+1}(s) = \\sum_a \\pi(a \\mid s) \\sum_{s\'} P\\,[\\,R + \\gamma V_k(s\')\\,]',`k = ${ST.k},\\quad \\max_s |V_{k+1} - V_k| = ${ST.d===null?'\\ldots':live(ST.d,5)}`,`V_k(s) = ${live(ST.V[i])}`]},
  fw:'课程的代码也是这样“先抄一份再更新”（同步更新）。第4层的 TD 每走一步就改一格，不等整轮。'},
@@ -302,6 +302,28 @@ function drawInset(){
 }
 
 /* ---------- 3D ---------- */
+/* ---------- 会变的连线：端点跟着这一局、这一格变（样子和 NV.links 一样） ---------- */
+// n 条线的位置；set([{a, b, w, dim}]) 重新连，没用上的线不画；颜色看 w 的正负，亮度看 |w| / 最大值
+function dynLinks(S,group,n,seed){
+  if(!S._lnm)S._lnm=new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.42,blending:THREE.AdditiveBlending,depthWrite:false});
+  const SEG=14,pos=new Float32Array(n*SEG*6),col=new Float32Array(n*SEG*6),rr=NV.rng(seed||11),off=[...Array(n)].map(()=>[(rr()-.5)*.6,.15+(rr()-.5)*.5]);
+  const ge=new THREE.BufferGeometry();ge.setAttribute('position',new THREE.BufferAttribute(pos,3));ge.setAttribute('color',new THREE.BufferAttribute(col,3));
+  const ls=new THREE.LineSegments(ge,S._lnm);ls.frustumCulled=false;S.add(group,ls);
+  const D={items:[]},cq=new THREE.Vector3(),tc=new THREE.Color(),m=new THREE.Vector3();
+  D.set=items=>{
+    D.items=items.slice(0,n);const mx=Math.max(1e-9,...D.items.map(t=>Math.abs(t.w)));
+    for(let i=0;i<n;i++){const t=D.items[i],base=i*SEG*2;
+      if(!t){col.fill(0,base*3,(base+SEG*2)*3);continue}
+      m.copy(t.a).add(t.b).multiplyScalar(.5);m.y+=off[i][0];m.z+=off[i][1];
+      for(let s=0;s<SEG;s++)for(let e=0;e<2;e++){const u=(s+e)/SEG,k=1-u;cq.copy(t.a).multiplyScalar(k*k).addScaledVector(m,2*k*u).addScaledVector(t.b,u*u);pos.set([cq.x,cq.y,cq.z],(base+s*2+e)*3)}
+      tc.copy(NV.flowColor(t.w,'fwd')).multiplyScalar((.18+.82*Math.pow(Math.min(1,Math.abs(t.w)/mx),.8))*(t.dim?.06:1));
+      for(let v=0;v<SEG*2;v++)col.set([tc.r,tc.g,tc.b],(base+v)*3);
+    }
+    ge.attributes.position.needsUpdate=true;ge.attributes.color.needsUpdate=true;return D;
+  };
+  D.spark=(delay=0,per=2)=>{D.items.forEach(t=>{if(t.dim)return;for(let k=0;k<per;k++)S.spark(t.a,t.b,{delay:delay+Math.random()*.55,color:NV.flowColor(t.w,'fwd')})})};
+  return D;
+}
 const WC=.5,XK=-3.3,XN=3.5,YW=.35,XQ=.1,YQ=1.15,YPI=.1,QC=.6;
 function marker(color){   // 绿框：一个只有棱的方块
   const g=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1,1,1)),new THREE.LineBasicMaterial({color,transparent:true,opacity:.95}));
@@ -336,6 +358,11 @@ function build(){
   S.label('<b>π(a | s)</b>',[XQ,YPI-.55,0],{group:'pw',title:true});
   for(let a=0;a<4;a++)S.label(ARROW[a],[P.Q.px(a),YQ-.52,0],{group:'Q',cls:'act',minPPU:24});
   [[GOAL,'+1'],[PIT,'−1'],[BLOCK,'墩']].forEach(([i,t])=>{const [r,c]=rc(i);[P.Vk,P.Vn].forEach((W,w)=>S.label(t,[W.px(c),W.py(r),.6],{group:w?'Vn':'Vk',cls:'tr',minPPU:50}))});
+  // 石柱和左边那张表是同一份数值
+  const same=LIVE.map(i=>{const [r,c]=rc(i);return [r,c,r,c]});
+  LK.FV=NV.links(S,{from:E.F,to:P.Vk,pairs:same,mode:'fwd',group:'lnFV',seed:41});
+  // 会变的连线：绿框这一格的每个去向 → 对应动作的 Q；四个 Q 和权重 → 这一格的新价值
+  LK.VQ=dynLinks(S,'lnVQ',12,43);LK.QV=dynLinks(S,'lnQV',8,47);
   NV.arc(S,{group:'loop',from:[XN,YW+ROWS*WC/2+.15],to:[XK,YW+ROWS*WC/2+.15],peak:3.1,color:0x34D399,label:'下一轮用新表'});
   S.box('loop',{x:(XK+XN)/2,y:2.4,w:XN-XK,h:1.6});
   // 每个分组的出场：绿框跟着分组显示
@@ -369,7 +396,16 @@ function showFocus(){
 // 显示用的刻度：价值都在 ±1 以内时按 1 算；每步扣得多、价值变大时跟着放大，免得全部顶满
 let SC=1;const scaleFor=V=>Math.max(1,...CELLS.map(i=>Math.abs(V[i])));
 const sc=V=>V.map(v=>v/SC);
-function showQ(V){const i=cfg.focus,q=qs(V,i),pi=piNow()[i];P.Q.set(sc(q));P.pw.set(pi)}
+function showQ(V){const i=cfg.focus,q=qs(V,i),pi=piNow()[i];P.Q.set(sc(q));P.pw.set(pi);if(S)linkFocus(V)}
+function linkFocus(V){
+  const i=cfg.focus,[r,c]=rc(i),q=qs(V,i),pi=piNow()[i],its=[],out=[];
+  for(let a=0;a<4;a++)outcomes(i,a).forEach(([pr,j])=>{const [rr,cc]=rc(j);its.push({a:P.Vk.pos(rr,cc),b:P.Q.pos(0,a),w:pr*(R(j)+cfg.gamma*V[j])||.01})});
+  LK.VQ.set(its);
+  const W=cur>=3?P.Vn:P.Vk,tgt=W.pos(r,c);   // 第2步算出来的就是左边表里这一格；第3步起填进右边的新表
+  for(let a=0;a<4;a++){out.push({a:P.Q.pos(0,a),b:tgt,w:pi[a]*q[a]||.01,dim:!pi[a]});out.push({a:P.pw.pos(0,a),b:tgt,w:pi[a]||.01,dim:!pi[a]})}
+  LK.QV.set(out);
+  LK.FV.weights(LIVE.map(k=>V[k]));
+}
 function refresh(){
   if(S){
     const pi=piNow();E.pol.set([0,1,2].map(r=>[0,1,2,3].map(c=>{const i=id(r,c);return LIVE.includes(i)?pi[i]:null})));
@@ -445,7 +481,7 @@ function go(i,{anim}){
     S.clearSparks();
   }
   refresh();
-  if(!quiet&&anim&&S){if(s.run)at(startRun,1.2);if(s.walk)at(walkAnimated,1.2)}
+  if(!quiet&&anim&&S){if(s.run)at(startRun,1.2);if(s.walk)at(walkAnimated,1.2);if(s.bell)at(()=>{LK.VQ.spark(0,1);LK.QV.spark(.9,1)},.9)}   // 第2步：粒子从去向飞到 Q，再从 Q 飞回这一格
   else if(!quiet&&s.run){while(!(ST.conv&&cfg.method!=='pi')&&ST.k<2000){sweep();commit();if(ST.conv&&cfg.method==='pi'){if(improve()===0)break}}refresh()}
   if(S)S.fly(fitFor(i));
   drawInset();ui(true);

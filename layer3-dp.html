@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>强化学习 第3层 动态规划</title>
+<meta name="claude:search" content="强化学习第3层：动态规划。课程第 01 讲的 3 行 4 列网格世界（终点 +1、陷阱 −1、石墩、每步 −0.02、打滑 0.8/0.1/0.1、γ = 0.9），纪念碑谷造型的石板、终点门、陷阱和价值石柱；右边 nnviz 方块墙是上一轮的 V 表、一格的四个 Q、策略权重和这一轮的 V 表。逐格演示贝尔曼方程、策略评估、策略改进、策略迭代和价值迭代，可以调 γ、打滑概率和每步的奖励。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=JetBrains+Mono:wght@400&family=Noto+Sans+SC:wght@400;600;900&family=Sofia+Sans+Condensed:wght@800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="nnviz/nnviz.css">
+<style>
+.seg{margin-top:10px}
+.fx math{font-size:15px}
+.lb.lp{color:#7DD3FC;font-weight:600;font-size:14px}
+.lb.end{color:#7DD3FC;font-weight:600;font-size:15px}
+.lb.bad{color:#F97316;font-weight:600;font-size:15px}
+.lb.pr{color:#F0F9FF;font-weight:600;font-size:13px;background:rgba(6,10,20,.72);padding:1px 6px;border-radius:6px}
+.lb.act{color:#94A3B8;font-size:14px;font-weight:600}
+.lb.tr{font-size:11px;color:#64748B}
+.inset{width:min(300px,58%)}
+.inset svg text{font:10px "Instrument Sans",system-ui,sans-serif}
+.key i.dot{border-radius:50%}
+.route{margin-top:clamp(28px,4vw,48px)}
+.route>p{color:var(--mute);margin:0 0 16px;max-width:72ch}
+.crs .soon b{color:#475569}
+.crs span a{display:inline;padding:0;border:0;border-radius:0;background:none;color:var(--acc);text-decoration:none;white-space:normal}
+.crs i{font-style:normal;color:var(--ink)}
+.crs em{font-style:normal;color:#64748B}
+.crs h3{margin:14px 0 0;font-size:13px;font-weight:600;letter-spacing:.12em;color:var(--mute)}
+.crs h3:first-child{margin-top:0}
+.crs a,.crs p{grid-template-columns:5.2em minmax(0,1fr)}
+.crs b{white-space:nowrap}
+@media (max-width:520px){.crs a,.crs p{grid-template-columns:4.3em minmax(0,1fr);gap:10px;padding:10px 12px}.crs b{font-size:18px}}
+</style>
+</head>
+<body>
+<header class="band"><div class="in">
+<h1>第3层：知道规则就能算</h1>
+<p>第2层的价值是一局局跑出来再取平均。如果环境的规则全都知道：走一步会去哪、拿多少奖励，那就不用跑，可以直接算。这一层用课程第 01 讲的网格世界，一格一格套贝尔曼方程：用上一轮的价值表算出这一轮的，一轮轮扫下去，直到不再变化，再让每格的箭头指向最好的一边。这就是动态规划：策略评估、策略改进、策略迭代和价值迭代。</p>
+</div></header>
+
+<section class="band main"><div class="in">
+<div class="viz">
+  <div class="stage" id="stage"><div class="load" id="load">正在加载 3D 视图…</div><div class="inset" id="inset" hidden><p id="insetT"></p><svg id="insetSvg" viewBox="0 0 280 130" role="img" aria-label="每一轮最大的变化"></svg></div></div>
+  <div class="bar">
+    <button type="button" id="prev">← 上一步</button>
+    <button type="button" id="play" class="pri">播放讲解</button>
+    <button type="button" id="next">下一步 →</button>
+    <button type="button" id="ov">总览</button>
+    <div class="dots" id="dots"></div>
+  </div>
+  <p class="key"><i class="dot" style="background:var(--acc)"></i>智能体 · 绿框是正在看的那一格，点网格或方块墙上的格子可以换。<i style="background:var(--pos)"></i>正数 <i style="background:var(--neg)"></i>负数，越亮、越高、越厚绝对值越大（价值超过 1 时按最大的那格缩放）；<i style="background:var(--ice)"></i>只有大小：策略箭头和权重。粒子：<i style="background:var(--fwd)"></i>前向计算 <i style="background:var(--res)"></i>新表抄回旧表</p>
+  <div class="ctrl">
+    <div class="rd"><div class="big"><span>起点的价值</span><output id="rV">0</output></div><div><span>算了几轮</span><output id="rK">0</output></div><div><span>这一轮最大的变化</span><output id="rD">—</output></div><div><span>改进了几次</span><output id="rI">0</output></div></div>
+    <div>
+      <div class="seg" role="group" aria-label="方法" style="margin-top:0"><span>方法</span><button type="button" data-m="eval">策略评估</button><button type="button" data-m="pi">策略迭代</button><button type="button" data-m="vi">价值迭代</button></div>
+      <label class="row" for="sG" style="margin-top:12px"><span class="sym">γ</span><input type="range" id="sG" min="0" max="0.99" step="0.01" value="0.9" aria-label="折扣 γ"><output id="vG">0.90</output></label>
+      <label class="row" for="sP"><span class="sym">p</span><input type="range" id="sP" min="0" max="0.4" step="0.02" value="0.2" aria-label="打滑的概率 p"><output id="vP">0.20</output></label>
+      <label class="row" for="sC"><span class="sym">c</span><input type="range" id="sC" min="-1.2" max="0" step="0.02" value="-0.02" aria-label="每走一步的奖励 c"><output id="vC">−0.02</output></label>
+    </div>
+    <div>
+      <div class="btns"><button type="button" class="pri" id="bRun">算到收敛</button><button type="button" id="bSweep">算一轮</button><button type="button" id="bImp">改进策略</button><button type="button" id="bWalk">走一遍</button><button type="button" id="bReset">重新开始</button></div>
+      <div class="seg" role="group" aria-label="速度"><span>速度</span><button type="button" data-sp="slow">慢</button><button type="button" data-sp="fast">快</button></div>
+      <p class="status" id="status"></p>
+    </div>
+  </div>
+  <div class="code">
+    <div class="ch"><b>代码</b><span>把课程第 01 讲的价值迭代整理了一下，策略评估只差一行；高亮的是这一步对应的行，注释里是绿框那一格的数值</span></div>
+    <pre id="code" aria-label="动态规划的 Python 代码"></pre>
+  </div>
+</div>
+<aside class="panel">
+  <div class="cnt" id="cnt">总览</div>
+  <h2 id="st">全程总览</h2>
+  <p id="sd"></p>
+  <div class="fx" id="sf"></div>
+  <div id="sb"></div>
+  <p class="fw" id="fw"></p>
+</aside>
+</div></section>
+
+<section class="band flow"><div class="in">
+<div class="cols2">
+<div>
+  <h2>三个小实验</h2>
+  <ol class="tries">
+    <li><span><b>每步扣得多，宁可跳坑</b>每走一步扣 0.6。右下角那格离终点要绕 4 步，扣得比掉进陷阱还多，于是箭头直接指向上面的陷阱：长痛不如短痛。把 c 拉回 −0.02，箭头又绕回左边。</span><button type="button" data-try="pain">设好这个场景</button></li>
+    <li><span><b>不打滑，好消息一轮走一格</b>p = 0，用价值迭代从全 0 开始慢慢算。终点的 +1 每一轮往外传一格，6 轮之后不再变化；打滑时要 16 轮，因为每格都要掂量滑到两边的后果。</span><button type="button" data-try="noslip">设好这个场景</button></li>
+    <li><span><b>策略迭代：改 3 次就不变了</b>从“随便走”开始：评估 43 轮，改了 9 格；再评估 20 轮，改 1 格；再评估 8 轮，改 1 格；第四次评估完一格都不用改。和价值迭代算出的箭头一模一样。</span><button type="button" data-try="pi">设好这个场景</button></li>
+  </ol>
+  <p class="note">网格、奖励和 γ = 0.9 照课程第 01 讲；课程的代码里没有打滑，这里按经典的 4 × 3 网格世界加上 0.8 / 0.1 / 0.1 的打滑，箭头才有意思。</p>
+</div>
+<div>
+  <h2>这些零件后面去哪了</h2>
+  <div class="parts">
+    <div><b>贝尔曼方程</b><span>第4层的 TD 把“按 P 取平均”换成走一步的样本：目标 r + γV(s′)；第5层的 Q-learning 目标 r + γ·max Q(s′) 就是价值迭代那一行。</span></div>
+    <div><b>Q(s, a)</b><span>这一层是按 P 算出来的；第5层起不知道 P，Q 只能边走边学，存成一张 Q 表。</span></div>
+    <div><b>策略改进（取 argmax）</b><span>第5层的贪心、第7层 DQN 选动作都是这一步；第8层起换成按概率选。</span></div>
+    <div><b>评估和改进交替</b><span>第9层的 Actor-Critic 也是这样：评论家估价值，演员改策略，只是两边都只走一小步。</span></div>
+    <div><b>一定要知道 P</b><span>这是动态规划最大的限制，第4层起就去掉它；支线 MCTS 只要一个能模拟的模型，往前搜几步。</span></div>
+  </div>
+</div>
+</div>
+<div class="route">
+  <h2>强化学习这条线</h2>
+  <p>按强化学习自己的脉络排，参照《强化学习快速入门与实战》和 3D 实验台：先一步决策，再一串决策；先价值方法，再策略方法，最后到大模型。每一层只多一两个零件。</p>
+  <div class="crs">
+    <h3>基础：从一步决策到一串决策</h3>
+    <a href="layer0-bandit.html"><b>第0层</b><span><i>多臂老虎机</i>：Q ← Q + α(r − Q)，ε-贪心，5 座岛。<em>第 05 讲。</em></span></a>
+    <a href="layer1-explore.html"><b>第1层</b><span><i>更聪明的探索：UCB 和汤普森采样</i>：不确定性加分、钟形信念和抽样，同一排岛，比谁的后悔值涨得慢。<em>第 05 讲 · 实验台「汤普森采样」。</em></span></a>
+    <a href="layer2-mdp.html"><b>第2层</b><span><i>一串决策：MDP 和回报</i>：状态、转移、折扣 γ，G = r₁ + γr₂ + γ²r₃ + …，回报取平均是价值 V(s)，一条石板走廊。<em>第 01 讲。</em></span></a>
+    <p class="here"><b>第3层</b><span><i>知道规则就能算：动态规划</i>：贝尔曼方程、策略评估和改进、策略迭代、价值迭代，课程那张 3 × 4 网格（这一页）。<em>第 01、04 讲。</em></span></p>
+    <p class="soon"><b>第4层</b><span><i>不知道规则就去试：蒙特卡洛和 TD</i>：整局取平均 vs 每步自举，TD 误差 δ，走廊上的随机游走。<em>第 02、04 讲。</em></span></p>
+    <h3>价值线：从 Q 表到神经网络</h3>
+    <p class="soon"><b>第5层</b><span><i>Q-learning 和 SARSA</i>：目标 r + γ·max Q(s′)，每格四根 Q 小柱，悬崖边的石板路。<em>第 02 讲 · 实验台「Q-learning 石柱」。</em></span></p>
+    <p class="soon"><b>第6层</b><span><i>表存不下：线性近似</i>：Q(s,·) = Wφ(s) + b，更新是外积 αδφᵀ。<em>第 02 讲。</em></span></p>
+    <p class="soon"><b>第7层</b><span><i>DQN</i>：网络、经验回放、目标网络，再加 Double 和 Dueling。<em>第 02、06 讲 · 实验台「DQN 神经网络」。</em></span></p>
+    <h3>策略线：直接学策略</h3>
+    <p class="soon"><b>第8层</b><span><i>REINFORCE</i>：softmax 策略，∇log π · G，按回报加权的交叉熵。<em>第 07 讲。</em></span></p>
+    <p class="soon"><b>第9层</b><span><i>基线、优势和 Actor-Critic</i>：A = r + γV(s′) − V(s)，GAE 的 λ。<em>第 03、08 讲。</em></span></p>
+    <p class="soon"><b>第10层</b><span><i>旧数据再用：重要性采样和 TRPO</i>：概率比 π新 / π旧，KL 信任域。<em>第 09、10 讲。</em></span></p>
+    <p class="soon"><b>第11层</b><span><i>PPO</i>：把概率比裁剪到 1 ± ε，小车立杆。<em>第 11 讲 · 实验台「PPO 裁剪曲面」。</em></span></p>
+    <h3>大模型时代</h3>
+    <p class="soon"><b>第12层</b><span><i>RLHF</i>：有监督微调 → 奖励模型 → PPO 加 KL，微调那个唐诗 Transformer。<em>第 13 讲。</em></span></p>
+    <p class="soon"><b>第13层</b><span><i>DPO 和 GRPO</i>：不要奖励模型（成对偏好），不要价值网络（组内比较）。<em>第 11、12 讲。</em></span></p>
+    <p class="soon"><b>汇总层</b><span><i>算法地图</i>：两条主线怎样一步步修上一步的毛病，加一张选型图：动作连续吗、能试错吗、奖励从哪来。<em>全课 · 算法选型速查。</em></span></p>
+    <h3>支线：现实里的难题（可以穿插着做）</h3>
+    <p class="soon"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯。<em>第 04 讲，接在第3层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>连续动作：DDPG</i>：确定性策略，沿 Q 对动作的梯度走，两关节机械臂。<em>第 15、21 讲，接在第9层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>模仿学习和逆向 RL</i>：行为克隆、DAgger、从专家示范反推奖励。<em>第 14 讲，接在第7层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只用旧数据，压住数据外动作的 Q 值。<em>第 16–18 讲，接在第7层后面。</em></span></p>
+  </div>
+</div>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="nnviz/nnviz.js"></script>
+<script src="mvworld/mvworld.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const fmt=NV.fmt,tx=NV.tx,live=NV.live;
+
+/* ---------- 网格世界（和 ref/layer3.py 逐行对应） ---------- */
+// 3 行 4 列，行 0 在最里面。终点 (0,3) +1，陷阱 (1,3) −1，石墩 (1,1)，起点 (2,0)
+const ROWS=3,COLS=4,GOAL=3,PIT=7,BLOCK=5,START=8,NC=12;
+const DIRS=[[-1,0],[0,1],[1,0],[0,-1]],ANAME=['上','右','下','左'],ARROW=['↑','→','↓','←'];
+const rc=i=>[Math.floor(i/COLS),i%COLS],id=(r,c)=>r*COLS+c;
+const term=i=>i===GOAL||i===PIT;
+const CELLS=[...Array(NC).keys()].filter(i=>i!==BLOCK);
+const LIVE=CELLS.filter(i=>!term(i));
+const cfg={method:'eval',gamma:.9,p:.2,c:-.02,speed:'fast',focus:6};
+function move(i,a){const [r,c]=rc(i),r2=r+DIRS[a][0],c2=c+DIRS[a][1];if(r2<0||r2>=ROWS||c2<0||c2>=COLS)return i;const j=id(r2,c2);return j===BLOCK?i:j}
+function outcomes(i,a){const p=cfg.p,o=[[1-p,move(i,a),a]];if(p>0){o.push([p/2,move(i,(a+1)%4),(a+1)%4]);o.push([p/2,move(i,(a+3)%4),(a+3)%4])}return o}
+const R=j=>j===GOAL?1:j===PIT?-1:cfg.c;
+function qv(V,i,a){let q=0;for(const [pr,j] of outcomes(i,a))q+=pr*(R(j)+cfg.gamma*V[j]);return q}
+const qs=(V,i)=>[0,1,2,3].map(a=>qv(V,i,a));
+function sweepEval(V,pi){const n=Array(NC).fill(0);for(const i of LIVE){const q=qs(V,i);let v=0;for(let a=0;a<4;a++)v+=pi[i][a]*q[a];n[i]=v}return n}
+function sweepVI(V){const n=Array(NC).fill(0);for(const i of LIVE){const q=qs(V,i);let m=q[0];for(let a=1;a<4;a++)if(q[a]>m)m=q[a];n[i]=m}return n}
+const deltaOf=(V,W)=>{let d=0;for(const i of CELLS)d=Math.max(d,Math.abs(V[i]-W[i]));return d};
+function greedy(V){const pi=Array(NC).fill(null).map(()=>[0,0,0,0]);for(const i of LIVE){const q=qs(V,i);let b=0;for(let a=1;a<4;a++)if(q[a]>q[b])b=a;pi[i][b]=1}return pi}
+const uniform=()=>Array(NC).fill(null).map((_,i)=>LIVE.includes(i)?[.25,.25,.25,.25]:[0,0,0,0]);
+const samePi=(a,b)=>LIVE.every(i=>a[i].every((v,k)=>v===b[i][k]));
+const TOL=1e-4;
+
+/* ---------- 当前状态 ---------- */
+// V 是上一轮的表，Vn 是这一轮刚算出来的表；hist 记每一轮的最大变化，imps 记哪几轮之后改进过策略
+let ST=null;
+function reset(keepPi){ST={V:Array(NC).fill(0),Vn:null,pi:keepPi&&ST?ST.pi:uniform(),k:0,d:null,hist:[],imps:[],nImp:0,changed:null,conv:false,walk:null}}
+const piNow=()=>cfg.method==='vi'?greedy(ST.V):ST.pi;
+function sweep(){   // 算一轮
+  const Vn=cfg.method==='vi'?sweepVI(ST.V):sweepEval(ST.V,ST.pi);
+  ST.d=deltaOf(ST.V,Vn);ST.Vn=Vn;ST.hist.push(ST.d);ST.k++;ST.conv=ST.d<TOL;
+  return Vn;
+}
+const commit=()=>{if(ST.Vn)ST.V=ST.Vn.slice()};
+function improve(){const n=greedy(ST.V);let ch=0;for(const i of LIVE)if(!n[i].every((v,k)=>v===ST.pi[i][k]))ch++;ST.pi=n;ST.nImp++;ST.changed=ch;ST.imps.push({k:ST.k,ch});ST.conv=false;return ch}
+function solve(method){   // 不画动画，直接算到收敛：给第2、4、7步用
+  let V=Array(NC).fill(0),k=0;
+  while(k<10000){const n=method==='vi'?sweepVI(V):sweepEval(V,uniform());const d=deltaOf(V,n);V=n;k++;if(d<TOL)break}
+  ST.V=V;ST.k=k;ST.conv=true;return V;
+}
+reset();
+window.RL3={cfg,get ST(){return ST},reset,sweep,commit,improve,greedy,uniform,sweepEval,sweepVI,qs,solve};   // 方便在控制台里做实验
+
+/* ---------- 步骤 ---------- */
+let cur=0,S=null,running=false,timers=[],busy=false,quiet=false;
+const P={},E={},LB={};
+const GROUPS=['env','Pl','pol','V','Vk','Q','pw','Vn','loop'];
+const STEPS=[
+{t:'全程总览',all:1,code:[],
+ d:'规则全都知道时，价值不用一局局去跑，可以直接算。左边是课程第 01 讲的网格世界，石柱是每格的价值，箭头是策略；右边是计算：拿上一轮的价值表，对每一格套一次贝尔曼方程，得到这一轮的表，再抄回去，一轮轮扫到不再变化。',
+ f:()=>['Q(s, a) = \\sum_{s\'} P(s\' \\mid s, a)\\,\\big[\\,R(s\') + \\gamma V(s\')\\,\\big]','V(s) = \\sum_a \\pi(a \\mid s)\\, Q(s, a)','\\pi\'(s) = \\arg\\max_a Q(s, a)'],
+ fw:'课程第 04 讲说，几乎所有动态规划都能放进“广义策略迭代”：评估和改进交替进行，这一层把它拆开来一步步看。'},
+{t:'网格世界：规则全都知道',show:['env','Pl'],fo:['env'],code:[1,2,3,4,5,6,7,8],method:'eval',
+ d:'3 行 4 列的网格，右上角是终点，走进去 +1；它下面是陷阱，掉进去 −1，两个都是走进去就结束；中间那块石墩走不进去，撞上去或撞墙就留在原地。别的格子每走一步扣 0.02，课程里说是“模拟耗电”。地面还会打滑：想往上走，0.8 的概率真往上，各有 0.1 的概率滑到左右两边，绿框那一格标出了往上走会去哪。',
+ f:()=>['R(\\text{终点}) = +1,\\quad R(\\text{陷阱}) = -1','R(\\text{其余}) = c = '+live(cfg.c),`P(s' \\mid s, \\uparrow):\\ \\ \\text{上 } ${live(1-cfg.p,1)},\\ \\ \\text{左右各 } ${live(cfg.p/2,2)}`,'\\gamma = '+live(cfg.gamma)],
+ fw:'动态规划要求 P 和 R 全都知道，这在现实里很少见：第4层起就不要这个假设，只能一局局去试。'},
+{t:'贝尔曼方程：一格的价值',show:['pol','Vk','Q','pw'],fo:['env','Vk','Q','pw'],code:[9,10,11,17],method:'eval',bell:1,
+ d:'一格的价值怎么算？对每个动作，先算“走一步拿的奖励 + γ × 下一格的价值”，按打滑的概率取平均，叫 Q(s, a)，中间那一行就是绿框这一格的四个 Q。再按策略给每个动作的概率加权，就是这一格的价值。这里策略是“随便走”，四个方向各 0.25；V<sub>k</sub> 那张表已经是算好的价值，套进去两边正好相等，这就是贝尔曼方程。',
+ f:()=>{const i=cfg.focus,V=ST.V,q=qs(V,i),pi=ST.pi[i];let v=0;for(let a=0;a<4;a++)v+=pi[a]*q[a];
+   return ['Q(s,a) = \\sum_{s\'} P(s\' \\mid s,a)\\,[\\,R(s\') + \\gamma V(s\')\\,]','V(s) = \\sum_a \\pi(a \\mid s)\\, Q(s,a)',`Q = (${q.map(x=>live(x)).join(',\\ ')})`,`\\textstyle\\sum \\pi Q = ${live(v)},\\quad V(s) = ${tx(V[i])}`]},
+ fw:'Q(s, a) 是“在这一格先做动作 a，之后按策略走”的价值。第5层起不知道 P，Q 只能边走边学。'},
+{t:'策略评估：一轮一轮扫',show:['Vn','loop','V'],fo:['env','Vk','Q','pw','Vn'],code:[12,13,14,15,16,17,18,19,20,21],method:'eval',run:'eval',inset:1,
+ d:'不知道价值的时候，先全设成 0。每一轮，用上一轮的表（左）给每格套一次贝尔曼方程，填进这一轮的表（右），全部算完再抄回左边，石柱跟着长高。一轮比一轮变化小，变化小于 0.0001 就算收敛。“随便走”的策略要 43 轮，大部分格子价值是负的：随便走很容易掉进陷阱。',
+ f:()=>{const i=cfg.focus;return ['V_{k+1}(s) = \\sum_a \\pi(a \\mid s) \\sum_{s\'} P\\,[\\,R + \\gamma V_k(s\')\\,]',`k = ${ST.k},\\quad \\max_s |V_{k+1} - V_k| = ${ST.d===null?'\\ldots':live(ST.d,5)}`,`V_k(s) = ${live(ST.V[i])}`]},
+ fw:'课程的代码也是这样“先抄一份再更新”（同步更新）。第4层的 TD 每走一步就改一格，不等整轮。'},
+{t:'策略改进：箭头指向最好的一边',fo:['env','Q','pw'],code:[22,23],method:'eval',imp:1,
+ d:'有了“随便走”的价值，每格看看四个 Q，哪个最大就改成只走那个方向，箭头从四个淡的变成一个亮的。新策略在每一格都不比原来差，这叫策略改进定理。绿框这一格的四个 Q 里最大的那个，就是新的箭头。',
+ f:()=>{const i=cfg.focus,q=qs(ST.V,i);let b=0;for(let a=1;a<4;a++)if(q[a]>q[b])b=a;return ['\\pi\'(s) = \\arg\\max_a Q(s, a)',`Q = (${q.map(x=>live(x)).join(',\\ ')})`,`\\pi'(s) = \\text{${ANAME[b]}}\\ ${ARROW[b]}`]},
+ fw:'取 argmax 就是“贪心”：第5层的 Q-learning、第7层的 DQN 选动作都是这一步。'},
+{t:'策略迭代：评估、改进，直到不变',fo:['env','Vk','Q','pw','Vn'],code:[13,16,17,18,20,22,23],method:'pi',run:'pi',inset:1,
+ d:'评估到收敛，改进一次；再评估、再改进……直到改进的时候一格都不用改。从“随便走”开始，评估 43 轮改了 9 格，评估 20 轮改了 1 格，评估 8 轮又改了 1 格，第四次评估完就不变了。左上角每一根是一轮的变化，竖线是改进策略的时刻。',
+ f:()=>['\\pi_0 \\to V^{\\pi_0} \\to \\pi_1 \\to V^{\\pi_1} \\to \\cdots \\to \\pi^*',`\\text{改进了 } ${ST.nImp} \\text{ 次，评估一共 } ${ST.k} \\text{ 轮}`,ST.changed===null?'\\text{还没改进}':`\\text{最近一次改了 } ${ST.changed} \\text{ 格}`],
+ fw:'评估和改进交替，就是第9层 Actor-Critic 的骨架：评论家估价值，演员改策略，只是两边都只走一小步。'},
+{t:'价值迭代：每格直接取最大',fo:['env','Vk','Q','pw','Vn'],code:[12,13,16,17,18,19,20],method:'vi',run:'vi',inset:1,
+ d:'不必每次都评估到收敛：每格每一轮直接取四个 Q 里最大的那个，评估和改进合成一步。从全 0 开始，终点的 +1 一轮轮往外传，箭头也跟着变；16 轮就收敛，箭头和策略迭代的一样。课程第 01 讲的代码就是价值迭代。',
+ f:()=>{const i=cfg.focus,q=qs(ST.V,i);return ['V_{k+1}(s) = \\max_a \\sum_{s\'} P\\,[\\,R + \\gamma V_k(s\')\\,]',`k = ${ST.k},\\quad \\max_s |V_{k+1} - V_k| = ${ST.d===null?'\\ldots':live(ST.d,5)}`,`\\max_a Q = ${live(Math.max(...q))}`]},
+ fw:'这一行 max 就是第5层 Q-learning 的目标 r + γ·max Q(s′)：只是把“按 P 取平均”换成了走一步的样本。'},
+{t:'沿着箭头走一遍',fo:['env'],code:[22,23],method:'vi',walk:1,
+ d:'算好的箭头就是最优策略。小球从左下角起点出发，沿着箭头走，地面照样会打滑。注意右边一列：靠近陷阱的那格箭头往上，绕开陷阱；右下角那格的箭头往左，宁可多走几步。每走一遍的回报不一样，平均起来就是起点的价值，这又回到了第2层。',
+ f:()=>{const w=ST.walk,X=ST.V[START];return ['V^*(\\text{起点}) = '+live(X),w?`\\text{这一遍：走了 } ${w.path.length-1} \\text{ 步，回报 } ${live(w.G)}`:'\\text{按「走一遍」}']},
+ fw:'这些规则要是不知道呢？第4层就让小球自己一局局去试，从回报里学价值。'}
+];
+const introOf=gid=>STEPS.findIndex(st=>(st.show||[]).includes(gid));
+const onAt=(gid,i)=>gid==='Pl'?i===1:!!STEPS[i].all||(introOf(gid)>0&&introOf(gid)<=i);   // 打滑的去向只在第1步标出来
+
+/* ---------- 代码面板 ---------- */
+function codeLines(){
+  const i=cfg.focus,[r,c]=rc(i),q=LIVE.includes(i)?qs(ST.V,i):null,isVI=cfg.method==='vi';
+  const vn=ST.Vn?ST.Vn[i]:null;
+  return [
+    ['import numpy as np'],
+    [`gamma, p, c = ${fmt(cfg.gamma)}, ${fmt(cfg.p)}, ${fmt(cfg.c)}`,'# 折扣；打滑；每步的奖励',1],
+    ['GOAL, PIT, BLOCK = (0, 3), (1, 3), (1, 1)','# 终点 +1，陷阱 −1，石墩'],
+    ['def R(s2):'],
+    ['    return {GOAL: 1.0, PIT: -1.0}.get(s2, c)'],
+    ['def outcomes(s, a):','# 想走的方向 1 − p，两侧各 p/2'],
+    ['    return [(1 - p, move(s, a)),'],
+    ['            (p / 2, move(s, (a + 1) % 4)),'],
+    ['            (p / 2, move(s, (a + 3) % 4))]'],
+    ['def Q(V, s, a):','# 一步奖励 + γ × 下一格的价值，按 P 平均'],
+    ['    return sum(pr * (R(s2) + gamma * V[s2])'],
+    ['               for pr, s2 in outcomes(s, a))'],
+    ['V = {s: 0.0 for s in all_cells}','# 终点和陷阱一直是 0'],
+    ['for k in range(1000):',`# → k = ${ST.k}`,1],
+    ['    V_new = dict(V)'],
+    ['    for s in cells:',`# 绿框：(${r}, ${c})`],
+    ['        qs = [Q(V, s, a) for a in range(4)]',q?`# → (${q.map(x=>fmt(x)).join(', ')})`:'',!!q],
+    [isVI?'        V_new[s] = max(qs)':'        V_new[s] = np.dot(pi[s], qs)',vn!==null&&q?`# → ${fmt(vn)}`:isVI?'# 价值迭代：取最大':'# 策略评估：按 π 加权',vn!==null&&!!q],
+    ['    d = max(abs(V_new[s] - V[s]) for s in cells)',ST.d!==null?`# → ${fmt(ST.d,5)}`:'',ST.d!==null],
+    ['    V = V_new','# 下一轮用新表'],
+    ['    if d < 1e-4:'],
+    ['        break'],
+    ['for s in cells:','# 策略改进'],
+    ['    pi[s] = np.argmax([Q(V, s, a) for a in range(4)])',q?`# → ${ARROW[q.indexOf(Math.max(...q))]}`:'',!!q]
+  ];
+}
+
+/* ---------- 面板和读数 ---------- */
+let lastPanel=0;
+function panel(){
+  lastPanel=NV.clock();const s=STEPS[cur];
+  $('#cnt').textContent=cur?`第 ${cur} 步 / 共 ${STEPS.length-1} 步`:'总览';
+  $('#st').textContent=s.t;$('#sd').textContent=s.d;
+  NV.formulas($('#sf'),s.f());$('#sb').innerHTML='';
+  $('#fw').innerHTML='<b>往后看：</b>';$('#fw').append(s.fw);
+  NV.code($('#code'),codeLines(),s.code,{maxCol:46});
+}
+const MNAME={eval:'策略评估',pi:'策略迭代',vi:'价值迭代'};
+function ui(force){
+  $('#rV').textContent=fmt(ST.V[START]);$('#rK').textContent=ST.k;$('#rD').textContent=ST.d===null?'—':fmt(ST.d,5);$('#rI').textContent=ST.nImp;
+  $('#bRun').textContent=running?'暂停':'算到收敛';
+  $$('[data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===cfg.method));
+  const pi=piNow(),allOne=LIVE.every(i=>pi[i].some(v=>v===1));
+  let st=`<b>${MNAME[cfg.method]}：已经算了 ${ST.k} 轮${ST.conv?'，收敛了':''}。</b>`;
+  if(cfg.method==='eval')st+=allOne?' 现在评估的是改进过的策略。':' 现在评估的是“随便走”：四个方向各 0.25。';
+  if(cfg.method==='pi')st+=ST.nImp?` 改进了 ${ST.nImp} 次，最近一次改了 ${ST.changed} 格${ST.changed===0?'，策略不再变化，这就是最优策略':''}。`:' 先评估到收敛，再改进策略。';
+  if(cfg.method==='vi')st+=ST.conv?' 箭头就是最优策略。':' 箭头随时指向当前四个 Q 里最大的一边。';
+  const r23=greedy(ST.V)[11];if(ST.k&&r23[0]===1&&cfg.method!=='eval')st+=' 右下角那格的箭头指向陷阱：每步扣得太多，不如早点结束。';
+  $('#status').innerHTML=st;
+  if(force||!running||NV.clock()-lastPanel>.15)panel();
+}
+
+/* ---------- 左上角：每一轮最大的变化（对数坐标） ---------- */
+function drawInset(){
+  const on=!!S&&(STEPS[cur].inset||running);$('#inset').hidden=!on;if(!on)return;
+  const W=280,H=130,X0=42,X1=268,Y0=H-16,Y1=8,lo=-5,hi=1,Y=d=>{const l=Math.log10(Math.max(1e-5,d));return (Y0-(Math.min(hi,l)-lo)/(hi-lo)*(Y0-Y1)).toFixed(1)};
+  const h0=ST.hist,n=Math.max(20,h0.length),bw=(X1-X0)/n;
+  let h=`<line x1="${X0}" x2="${X1}" y1="${Y0}" y2="${Y0}" stroke="#334155"/>`;
+  [[1,'1'],[1e-2,'0.01'],[1e-4,'0.0001']].forEach(([v,t])=>h+=`<text x="${X0-3}" y="${+Y(v)+3}" text-anchor="end" fill="#64748B">${t}</text>`);
+  h+=`<line x1="${X0}" x2="${X1}" y1="${Y(TOL)}" y2="${Y(TOL)}" stroke="#F0F9FF" stroke-opacity=".5" stroke-dasharray="4 3"/>`;
+  h0.forEach((d,k)=>h+=`<rect x="${(X0+k*bw+.5).toFixed(1)}" y="${Y(d)}" width="${Math.max(.8,bw-1).toFixed(1)}" height="${(Y0-Y(d)).toFixed(1)}" fill="#7DD3FC" fill-opacity=".8"/>`);
+  ST.imps.forEach(m=>{const x=(X0+m.k*bw).toFixed(1);h+=`<line x1="${x}" x2="${x}" y1="${Y1}" y2="${Y0}" stroke="#00F2A9" stroke-width="1.4"/><text x="${x}" y="${Y1+8}" fill="#00F2A9" text-anchor="middle">${m.ch}</text>`});
+  h+=`<text x="${X0}" y="${H-2}" fill="#64748B">第 1 轮</text><text x="${X1}" y="${H-2}" text-anchor="end" fill="#64748B">第 ${n} 轮</text>`;
+  $('#insetSvg').innerHTML=h;
+  $('#insetT').textContent=ST.imps.length?'每轮最大变化；竖线：改进策略（改了几格）':'每轮最大的变化，虚线以下算收敛';
+}
+
+/* ---------- 3D ---------- */
+const WC=.5,XK=-3.3,XN=3.5,YW=.35,XQ=.1,YQ=1.15,YPI=.1,QC=.6;
+function marker(color){   // 绿框：一个只有棱的方块
+  const g=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1,1,1)),new THREE.LineBasicMaterial({color,transparent:true,opacity:.95}));
+  g.userData.nvManual=true;return g;
+}
+function build(){
+  S=NV.stage($('#stage'),{floor:-2.6});
+  MV.view(S,'raised');
+  // 环境：mvworld 的石板网格、终点门、陷阱、价值石柱、策略箭头
+  const G=E.G=MV.grid(S,{group:'env',rows:ROWS,cols:COLS,cell:1,x:-8.4,y:0,z:0,block:[[1,1]],holes:[[1,3]]});
+  E.gate=MV.gate(S,{group:'env',at:G.pos(0,3),size:.8,delay:.3});
+  E.pit=MV.pit(S,{group:'env',at:G.pos(1,3),delay:.35});
+  S.label('<b>+1</b>',G.pos(0,3,1.15).toArray(),{group:'env',cls:'end'});
+  S.label('<b>−1</b>',G.pos(1,3,.45).toArray(),{group:'env',cls:'bad'});
+  S.label('起点',G.pos(2,0).add(new THREE.Vector3(0,-.3,.75)).toArray(),{group:'env',cls:'sm',minPPU:22});
+  E.agent=MV.agent(S,{group:'env',at:G.pos(2,0)});
+  E.pol=MV.policy(S,{group:'pol',grid:G});
+  E.F=MV.field(S,{group:'V',grid:G,scale:1,maxH:1.05,size:.24,skip:(r,c)=>id(r,c)===BLOCK||term(id(r,c))});
+  S.label('<b>网格世界</b><span> 课程第 01 讲</span>',[-8.4,2.4,0],{group:'env',title:true});
+  S.box('env',{x:-8.4,y:.6,w:5.4,h:3.6});
+  // 打滑的去向：绿框那一格往上走会到哪
+  LB.Pl=[0,1,2].map(()=>{const L=S.label('',[0,0,0],{group:'Pl',cls:'pr',minPPU:16});L.when=()=>L.on2;return L});
+  // 绿框
+  E.mk=marker(0x00F2A9);E.mk.scale.set(.98,.12,.98);S.scene.add(E.mk);
+  E.mkK=marker(0x00F2A9);E.mkK.scale.set(WC*.98,WC*.98,.5);S.scene.add(E.mkK);
+  E.mkN=marker(0x00F2A9);E.mkN.scale.set(WC*.98,WC*.98,.5);S.scene.add(E.mkN);
+  // 计算：nnviz 的价值表、四个 Q、策略权重
+  P.Vk=NV.wall(S,{id:'Vk',x:XK,y:YW,rows:ROWS,cols:COLS,cell:WC,scale:1,label:'V<sub>k</sub>',sub:'上一轮的表'});
+  P.Vn=NV.wall(S,{id:'Vn',x:XN,y:YW,rows:ROWS,cols:COLS,cell:WC,scale:1,label:'V<sub>k+1</sub>',sub:'这一轮的表'});
+  P.Q=NV.wall(S,{id:'Q',x:XQ,y:YQ,cols:4,cell:QC,scale:1,label:'Q(s, a)',sub:'绿框这一格'});
+  P.pw=NV.wall(S,{id:'pw',x:XQ,y:YPI,cols:4,cell:QC,kind:'mag',scale:1,depth:[.06,.5]});
+  S.label('<b>π(a | s)</b>',[XQ,YPI-.55,0],{group:'pw',title:true});
+  for(let a=0;a<4;a++)S.label(ARROW[a],[P.Q.px(a),YQ-.52,0],{group:'Q',cls:'act',minPPU:24});
+  [[GOAL,'+1'],[PIT,'−1'],[BLOCK,'墩']].forEach(([i,t])=>{const [r,c]=rc(i);[P.Vk,P.Vn].forEach((W,w)=>S.label(t,[W.px(c),W.py(r),.6],{group:w?'Vn':'Vk',cls:'tr',minPPU:50}))});
+  NV.arc(S,{group:'loop',from:[XN,YW+ROWS*WC/2+.15],to:[XK,YW+ROWS*WC/2+.15],peak:3.1,color:0x34D399,label:'下一轮用新表'});
+  S.box('loop',{x:(XK+XN)/2,y:2.4,w:XN-XK,h:1.6});
+  // 每个分组的出场：绿框跟着分组显示
+  S.onFrame(()=>{const vis=gid=>{const g=S.groups[gid];return !!g&&g.vis&&NV.clock()>=g.at};
+    E.mk.visible=vis('env')&&cur>0;E.mkK.visible=vis('Vk');E.mkN.visible=vis('Vn')});
+  MV.stars(S);
+  S.refit=()=>fitFor(cur);
+  S.hover(e=>{
+    const h=pickCell(e);if(!h)return null;const i=h.i;
+    if(i===BLOCK)return {html:'石墩：走不进去'};if(term(i))return {html:i===GOAL?'终点：走进来 +1，结束':'陷阱：掉进来 −1，结束'};
+    const q=qs(ST.V,i),[r,c]=rc(i);
+    return {html:`(${r}, ${c})：V<sub>k</sub> = ${fmt(ST.V[i],3)}${ST.Vn?`，V<sub>k+1</sub> = ${fmt(ST.Vn[i],3)}`:''}<br>Q = ${q.map((x,a)=>ARROW[a]+' '+fmt(x)).join('　')}<br>点一下看这一格`};
+  });
+  $('#stage').addEventListener('click',e=>{const h=pickCell(e);if(h&&LIVE.includes(h.i)){cfg.focus=h.i;refresh();ui(true)}});
+  refresh();
+}
+function pickCell(e){
+  const ms=[];if(S.visible('env'))ms.push(...E.G.meshes);if(S.visible('V'))ms.push(...E.F.meshes);['Vk','Vn'].forEach(g=>{if(S.visible(g))ms.push(P[g].mesh)});
+  const h=S.pick(e,ms);if(!h)return null;const W=h.object.userData.wall;
+  if(W)return {i:h.instanceId};const mv=h.object.userData.mv;return mv?{i:id(mv.r,mv.c)}:null;
+}
+const grid2=V=>[0,1,2].map(r=>[0,1,2,3].map(c=>V[id(r,c)]));
+function showFocus(){
+  const i=cfg.focus,[r,c]=rc(i),G=E.G;
+  E.mk.position.copy(G.pos(r,c,-.02));
+  E.mkK.position.set(P.Vk.px(c),P.Vk.py(r),.25);E.mkN.position.set(P.Vn.px(c),P.Vn.py(r),.25);
+  // 往上走会到哪：每个去向一个概率标签
+  const o=outcomes(i,0),acc={};o.forEach(([pr,j])=>acc[j]=(acc[j]||0)+pr);
+  const ks=Object.keys(acc);LB.Pl.forEach((L,n)=>{L.on2=n<ks.length;if(!L.on2)return;const j=+ks[n],[rr,cc]=rc(j);L.p.copy(G.pos(rr,cc,j===PIT?.1:.35));L.el.textContent=(j===i?'留在原地 ':'')+fmt(acc[j],1)});
+}
+// 显示用的刻度：价值都在 ±1 以内时按 1 算；每步扣得多、价值变大时跟着放大，免得全部顶满
+let SC=1;const scaleFor=V=>Math.max(1,...CELLS.map(i=>Math.abs(V[i])));
+const sc=V=>V.map(v=>v/SC);
+function showQ(V){const i=cfg.focus,q=qs(V,i),pi=piNow()[i];P.Q.set(sc(q));P.pw.set(pi)}
+function refresh(){
+  if(S){
+    const pi=piNow();E.pol.set([0,1,2].map(r=>[0,1,2,3].map(c=>{const i=id(r,c);return LIVE.includes(i)?pi[i]:null})));
+    SC=scaleFor(ST.V);E.F.set(grid2(sc(ST.V)));P.Vk.set(grid2(sc(ST.V)));P.Vn.set(grid2(sc(ST.Vn||Array(NC).fill(0))));showQ(ST.V);showFocus();
+    if(!E.agent.busy()&&!ST.walk)E.agent.place(E.G.pos(2,0));
+  }
+  ui();drawInset();
+}
+function stopAll(){timers.forEach(clearTimeout);timers=[];if(busy)commit();busy=false}   // 半路停下：这一轮已经算完，直接抄回去
+const at=(f,s)=>timers.push(setTimeout(f,s*1000));
+/* 算一轮（带动画）：逐格从上一轮的表算出这一轮的表，绿框那一格把四个 Q 和权重都画出来，最后抄回去 */
+function sweepAnimated(slow){
+  if(busy)return 0;busy=true;
+  const old=ST.V.slice();sweep();const Vn=ST.Vn,C=NV.colors();
+  if(!S||NV.RM){commit();refresh();busy=false;return 0}
+  const per=slow?.32:.03,vis=g=>S.group(g).vis,partial=Array(NC).fill(0);let t=0;
+  P.Vn.set(grid2(partial));
+  for(const i of LIVE){
+    const [r,c]=rc(i),nbr=[...new Set([0,1,2,3].map(a=>move(i,a)))];
+    const full=i===cfg.focus&&vis('Q')&&slow;
+    if(full){for(let a=0;a<4;a++)outcomes(i,a).forEach(([pr,j])=>{const [rr,cc]=rc(j);S.spark(P.Vk.pos(rr,cc),P.Q.pos(0,a),{delay:t,dur:.45,color:NV.flowColor(old[j]||cfg.c,'fwd')})});
+      at(()=>showQ(old),t+.45);const q=qs(old,i);for(let a=0;a<4;a++)S.spark(P.Q.pos(0,a),P.Vn.pos(r,c),{delay:t+.5,dur:.4,color:NV.flowColor(q[a],'fwd')});t+=.5}
+    else if(slow||i===cfg.focus)nbr.forEach(j=>{const [rr,cc]=rc(j);S.spark(P.Vk.pos(rr,cc),P.Vn.pos(r,c),{delay:t,dur:slow?.45:.3,color:NV.flowColor(old[j]||cfg.c,'fwd')})});
+    at(()=>{partial[i]=Vn[i];P.Vn.set(grid2(sc(partial)))},t+(slow?.45:.2));t+=per;
+  }
+  t+=slow?.45:.2;
+  if(vis('loop'))S.spark(P.Vn.pos(0,1),P.Vk.pos(0,1),{delay:t,dur:slow?.7:.3,color:C.res});
+  at(()=>{commit();refresh();if(vis('V'))P.Vk.flash();busy=false},t+(slow?.7:.3));
+  return t+(slow?.75:.35);
+}
+function improveAnimated(){const ch=improve();refresh();if(S)P.pw.flash();return ch}
+/* 算到收敛：策略迭代在评估收敛后自动改进，直到策略不变 */
+function runStep(){
+  if(!running)return;
+  if(ST.conv){
+    if(cfg.method==='pi'){const ch=improveAnimated();ui(true);if(ch===0){running=false;ui(true);drawInset();return}at(runStep,ctl.playing?.5:.9);return}
+    running=false;ui(true);drawInset();return;
+  }
+  const slow=cfg.speed==='slow'||(ST.k<1&&STEPS[cur].run&&!ctl.playing);   // 播放讲解时跑快一点，好在这一步之内算完
+  if(!slow&&ST.k>=2&&S&&!NV.RM){   // 快速：前两轮画动画，后面每轮直接算完，一秒十轮
+    sweep();commit();refresh();if(S.group('loop').vis)S.spark(P.Vn.pos(0,1),P.Vk.pos(0,1),{dur:.25,color:NV.colors().res});at(runStep,ctl.playing?.03:.1);return}
+  const d=sweepAnimated(slow);at(runStep,d+(slow?.25:.06));
+}
+function startRun(){stopAll();running=true;runStep();ui(true)}
+function walkAnimated(){
+  stopAll();running=false;const pi=piNow(),r=NV.rng(1000+(ST.walks=(ST.walks||0)+1));
+  let s=START,G=0,disc=1;const path=[s],slips=[];
+  while(!term(s)&&slips.length<60){const a=pi[s].indexOf(Math.max(...pi[s])),u=r(),b=u<1-cfg.p?a:u<1-cfg.p/2?(a+1)%4:(a+3)%4;s=move(s,b);G+=disc*R(s);disc*=cfg.gamma;path.push(s);slips.push(b!==a)}
+  ST.walk={G,path,slips};
+  if(S){E.agent.place(E.G.pos(2,0));const pts=path.slice(1).map(j=>{const [rr,cc]=rc(j);return E.G.pos(rr,cc,j===PIT?-.15:0)});const T=E.agent.path(pts,{dur:.42,gap:.08});at(()=>{ui(true)},T)}
+  ui(true);
+}
+function fitFor(i){
+  const s=STEPS[i];if(s.all)return S.fitAll();
+  if(!s.inset)return S.fit(s.fo);
+  S.boxes.pad={x:-12.4,y:4.4,w:.1,h:.1};const f=S.fit([...s.fo,'pad']);delete S.boxes.pad;return f;   // 给左上角的小图让出位置
+}
+function go(i,{anim}){
+  stopAll();running=false;cur=i;const s=STEPS[i];
+  if(!quiet){
+    if(s.method&&s.method!==cfg.method){cfg.method=s.method;syncCtl()}
+    if(s.bell){reset();solve('eval')}                                // 第2步：拿算好的“随便走”的价值来验证贝尔曼方程
+    if(s.run){reset();}                                                  // 第3、5、6步从全 0 开始算
+    if(s.imp){reset();solve('eval');improve();ST.k=0;ST.imps=[]}               // 第4步：在“随便走”的价值上改进一次
+    if(s.walk){reset();solve('vi')}
+  }
+  if(S){
+    GROUPS.forEach(gid=>{
+      if(!onAt(gid,i)){S.show(gid,false);return}
+      const intro=introOf(gid);
+      S.show(gid,true,!anim?-1:s.all?.15:intro===i?(gid==='env'?.1:.6):-1);
+    });
+    S.clearSparks();
+  }
+  refresh();
+  if(!quiet&&anim&&S){if(s.run)at(startRun,1.2);if(s.walk)at(walkAnimated,1.2)}
+  else if(!quiet&&s.run){while(!(ST.conv&&cfg.method!=='pi')&&ST.k<2000){sweep();commit();if(ST.conv&&cfg.method==='pi'){if(improve()===0)break}}refresh()}
+  if(S)S.fly(fitFor(i));
+  drawInset();ui(true);
+}
+
+try{if(window.THREE&&THREE.OrbitControls&&window.NV&&window.MV){build();$('#load').remove()}}catch(e){S=null;console.error(e)}
+if(!S)$('#load').textContent='3D 视图加载失败，公式、代码和读数仍可使用。';
+const ctl=NV.steps({steps:STEPS,dots:$('#dots'),prev:$('#prev'),next:$('#next'),play:$('#play'),onGo:go,dwell:7.5});
+ctl.start();
+$('#ov').addEventListener('click',()=>{ctl.setPlay(false);ctl.go(0)});
+
+/* ---------- 控件 ---------- */
+function syncCtl(){
+  $('#sG').value=cfg.gamma;$('#vG').textContent=fmt(cfg.gamma);$('#sP').value=cfg.p;$('#vP').textContent=fmt(cfg.p);$('#sC').value=cfg.c;$('#vC').textContent=fmt(cfg.c);
+  $$('[data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===cfg.method));
+  $$('[data-sp]').forEach(b=>b.classList.toggle('on',b.dataset.sp===cfg.speed));
+}
+syncCtl();
+const after=()=>{refresh();ui(true)};
+const paramChanged=()=>{stopAll();running=false;ST.conv=false;ST.d=null;ST.walk=null;after()};   // 规则变了：表留着，接着算会收敛到新的值
+$$('[data-m]').forEach(b=>b.addEventListener('click',()=>{if(cfg.method===b.dataset.m)return;stopAll();running=false;cfg.method=b.dataset.m;reset();syncCtl();after()}));
+$$('[data-sp]').forEach(b=>b.addEventListener('click',()=>{cfg.speed=b.dataset.sp;syncCtl()}));
+$('#sG').addEventListener('input',e=>{cfg.gamma=+e.target.value;syncCtl();paramChanged()});
+$('#sP').addEventListener('input',e=>{cfg.p=+e.target.value;syncCtl();paramChanged()});
+$('#sC').addEventListener('input',e=>{cfg.c=+e.target.value;syncCtl();paramChanged()});
+$('#bSweep').addEventListener('click',()=>{if(busy)return;running=false;stopAll();if(cfg.method==='pi'&&ST.conv){improveAnimated();ui(true);return}sweepAnimated(true);ui(true)});
+$('#bRun').addEventListener('click',()=>{if(running){stopAll();running=false;refresh();ui(true);return}startRun()});
+$('#bImp').addEventListener('click',()=>{stopAll();running=false;if(cfg.method==='vi'){ui(true);return}improveAnimated();ui(true)});
+$('#bWalk').addEventListener('click',()=>walkAnimated());
+$('#bReset').addEventListener('click',()=>{stopAll();running=false;reset();after()});
+const SCN={
+  pain:{method:'vi',c:-.6,p:.2,gamma:.9,step:6,focus:11},
+  noslip:{method:'vi',c:-.02,p:0,gamma:.9,step:6,focus:2,speed:'slow'},
+  pi:{method:'pi',c:-.02,p:.2,gamma:.9,step:5,focus:6}
+};
+$$('[data-try]').forEach(b=>b.addEventListener('click',()=>{
+  const sc=SCN[b.dataset.try];stopAll();running=false;ctl.setPlay(false);
+  Object.assign(cfg,{method:sc.method,c:sc.c,p:sc.p,gamma:sc.gamma,focus:sc.focus,speed:sc.speed||'fast'});reset();syncCtl();
+  quiet=true;ctl.go(sc.step,false);quiet=false;
+  at(startRun,.5);after();
+  $('#stage').scrollIntoView({behavior:NV.RM?'auto':'smooth',block:'center'});
+}));
+}
+</script>
+</body>
+</html>

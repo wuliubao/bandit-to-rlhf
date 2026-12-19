@@ -61,7 +61,7 @@ code{font-size:14px;background:var(--band);padding:2px 6px;border-radius:6px;ove
         <a class="btn" href="https://github.com/wuliubao/bandit-to-rlhf/blob/main/docs/plan.md">教学方案</a>
       </div>
     </div>
-    <svg id="map" viewBox="0 0 400 330" role="img" aria-label="路线图：基础 5 层，接着价值线 3 层、策略线 4 层，最后大模型 2 层和汇总层，已做好的是第0层和第1层"></svg>
+    <svg id="map" viewBox="0 0 400 330" role="img" aria-label="路线图：基础 5 层，接着价值线 3 层、策略线 4 层，最后大模型 2 层和汇总层，已做好的是第0到第2层"></svg>
   </div>
 </section>
 <section class="band list">
@@ -84,7 +84,7 @@ const G=[
  ['基础：从一步决策到一串决策','base',[
   ['0','多臂老虎机','layer0-bandit.html','Q ← Q + α(r − Q)，ε-贪心，后悔值；5 座岛，绿色小球跳来跳去。','05'],
   ['1','更聪明的探索：UCB 和汤普森采样','layer1-explore.html','给拉得少的加分；给每台一条信念曲线，各抽一个数取最大。三种方法比后悔值。','05'],
-  ['2','一串决策：MDP 和回报','','状态、转移、折扣 γ，G = r₁ + γr₂ + γ²r₃ + …，一条石板走廊。','01'],
+  ['2','一串决策：MDP 和回报','layer2-mdp.html','石板走廊上的状态、动作和转移；奖励按 γ 打折加成回报 G，取平均是价值 V(s)。','01'],
   ['3','知道规则就能算：动态规划','','策略评估、价值迭代，网格石板世界。','01、04'],
   ['4','不知道规则就去试：蒙特卡洛和 TD','','整局取平均 vs 每步自举，TD 误差 δ。','02、04']]],
  ['价值线：从 Q 表到神经网络','val',[

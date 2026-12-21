@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>强化学习 第4层 蒙特卡洛和 TD</title>
+<meta name="claude:search" content="强化学习第4层：不知道规则就去试，蒙特卡洛和时序差分 TD。第3层的网格世界，小球沿着算好的箭头走，但不知道转移概率；右边 nnviz 方块墙是一局的奖励带、倒着算出的回报 G、TD 的目标 r + γV(s′)，以及两张价值表：蒙特卡洛走完一局再更新，TD 走一步就更新。同样的经历喂给两种方法，比误差曲线，讲偏差和方差。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=JetBrains+Mono:wght@400&family=Noto+Sans+SC:wght@400;600;900&family=Sofia+Sans+Condensed:wght@800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="nnviz/nnviz.css">
+<style>
+.seg{margin-top:10px}
+.fx math{font-size:15px}
+.lb.end{color:#7DD3FC;font-weight:600;font-size:15px}
+.lb.bad{color:#F97316;font-weight:600;font-size:15px}
+.lb.tr{font-size:12px;color:#94A3B8;font-weight:600}
+.lb.tr.s{color:#F97316}
+.inset{width:min(300px,58%)}
+.inset svg text{font:10px "Instrument Sans",system-ui,sans-serif}
+.key i.dot{border-radius:50%}
+.route{margin-top:clamp(28px,4vw,48px)}
+.route>p{color:var(--mute);margin:0 0 16px;max-width:72ch}
+.crs .soon b{color:#475569}
+.crs span a{display:inline;padding:0;border:0;border-radius:0;background:none;color:var(--acc);text-decoration:none;white-space:normal}
+.crs i{font-style:normal;color:var(--ink)}
+.crs em{font-style:normal;color:#64748B}
+.crs h3{margin:14px 0 0;font-size:13px;font-weight:600;letter-spacing:.12em;color:var(--mute)}
+.crs h3:first-child{margin-top:0}
+.crs a,.crs p{grid-template-columns:5.2em minmax(0,1fr)}
+.crs b{white-space:nowrap}
+@media (max-width:520px){.crs a,.crs p{grid-template-columns:4.3em minmax(0,1fr);gap:10px;padding:10px 12px}.crs b{font-size:18px}}
+</style>
+</head>
+<body>
+<header class="band"><div class="in">
+<h1>第4层：不知道规则就去试</h1>
+<p>第3层知道全部规则，价值可以直接算。现实里往往不知道：走一步会滑到哪、能拿多少，只能自己去走。还是那张网格，小球沿着第3层算好的箭头走，但它不知道 P，只能从走出来的经历里学每格的价值。两种学法：蒙特卡洛走完一局，倒着算出每一步的回报，再把每格往回报挪一点；TD 不等走完，走一步就拿“这一步的奖励 + 下一格现在的估计”当目标。同一批经历喂给两种学法，看谁学得准、谁学得稳。</p>
+</div></header>
+
+<section class="band main"><div class="in">
+<div class="viz">
+  <div class="stage" id="stage"><div class="load" id="load">正在加载 3D 视图…</div><div class="inset" id="inset" hidden><p id="insetT"></p><svg id="insetSvg" viewBox="0 0 280 130" role="img" aria-label="两种学法的误差曲线"></svg></div></div>
+  <div class="bar">
+    <button type="button" id="prev">← 上一步</button>
+    <button type="button" id="play" class="pri">播放讲解</button>
+    <button type="button" id="next">下一步 →</button>
+    <button type="button" id="ov">总览</button>
+    <div class="dots" id="dots"></div>
+  </div>
+  <p class="key"><i class="dot" style="background:var(--acc)"></i>智能体 · 箭头是第3层算好的策略，半透明的石柱外壳是真实价值，智能体看不到。<i style="background:var(--pos)"></i>正数 <i style="background:var(--neg)"></i>负数，越亮、越高、越厚绝对值越大。粒子：<i style="background:var(--fwd)"></i>前向计算 <i style="background:var(--res)"></i>更新估计</p>
+  <div class="ctrl">
+    <div class="rd"><div class="big"><span>跑了几局</span><output id="rN">0</output></div><div><span>蒙特卡洛的误差</span><output id="rM">0</output></div><div><span>TD 的误差</span><output id="rT">0</output></div><div><span>这一局走了几步</span><output id="rS">0</output></div></div>
+    <div>
+      <label class="row" for="sA"><span class="sym">α</span><input type="range" id="sA" min="0.01" max="0.5" step="0.01" value="0.1" aria-label="步长 α"><output id="vA">0.10</output></label>
+      <div class="seg" role="group" aria-label="起点"><span>起点</span><button type="button" data-st="rand">随机一格</button><button type="button" data-st="corner">左下角</button></div>
+      <div class="seg" role="group" aria-label="策略"><span>策略</span><button type="button" data-pol="opt">第3层的箭头</button><button type="button" data-pol="rand">随便走</button></div>
+      <div class="seg" role="group" aria-label="石柱显示哪张表"><span>石柱</span><button type="button" data-show="mc">蒙特卡洛</button><button type="button" data-show="td">TD</button></div>
+    </div>
+    <div>
+      <div class="btns"><button type="button" class="pri" id="bTrain">连续跑</button><button type="button" id="bStep">走一步</button><button type="button" id="bEp">走完一局</button><button type="button" id="bReset">重新开始</button></div>
+      <div class="seg" role="group" aria-label="速度"><span>速度</span><button type="button" data-sp="slow">慢</button><button type="button" data-sp="fast">快</button></div>
+      <p class="status" id="status"></p>
+    </div>
+  </div>
+  <div class="code">
+    <div class="ch"><b>代码</b><span>同一批经历喂给两种学法：TD 在走的时候就更新，蒙特卡洛走完再倒着算；高亮的是这一步对应的行，注释里是最近一次的数值</span></div>
+    <pre id="code" aria-label="蒙特卡洛和 TD 的 Python 代码"></pre>
+  </div>
+</div>
+<aside class="panel">
+  <div class="cnt" id="cnt">总览</div>
+  <h2 id="st">全程总览</h2>
+  <p id="sd"></p>
+  <div class="fx" id="sf"></div>
+  <div id="sb"></div>
+  <p class="fw" id="fw"></p>
+</aside>
+</div></section>
+
+<section class="band flow"><div class="in">
+<div class="cols2">
+<div>
+  <h2>三个小实验</h2>
+  <ol class="tries">
+    <li><span><b>只从左下角出发，路线外的格子学不到</b>每局都从左下角出发跑 300 局。箭头带着小球走左边和上面一圈，右下角那格一次都没去过，两张表里它一直是 0；下面一排只有打滑时才偶尔路过，估得也不准。没走到的地方学不到，第5层要靠探索来补。</span><button type="button" data-try="corner">设好这个场景</button></li>
+    <li><span><b>α 大：学得快，抖得也厉害</b>α = 0.4。头几十局两种学法都比 α = 0.1 时降得快，但之后误差降不下去：蒙特卡洛停在 0.2 左右，TD 停在 0.15 左右，石柱一局一抖。α 小就稳，但要跑很久。</span><button type="button" data-try="big">设好这个场景</button></li>
+    <li><span><b>换成随便走，TD 很快反超</b>不按箭头走，四个方向随便走。一局要走很久，每局的回报差得很多，蒙特卡洛被这些噪声拖累；TD 每次只看一步，40 局左右就追上来，之后一直更准。</span><button type="button" data-try="rand">设好这个场景</button></li>
+  </ol>
+  <p class="note">「重新开始」每次用同一串随机数：一条决定每局从哪出发，一条决定每一步滑不滑（随便走时决定往哪走）。两种学法吃的是同一批经历，比的只是学法本身。</p>
+</div>
+<div>
+  <h2>这些零件后面去哪了</h2>
+  <div class="parts">
+    <div><b>TD 目标 r + γV(s′)</b><span>第5层换成 r + γ·max Q(s′, a′) 就是 Q-learning，换成下一步真正做的动作就是 SARSA。</span></div>
+    <div><b>TD 误差 δ</b><span>第9层的优势函数就是它：这一步比估计的好多少；GAE 把好几步的 δ 按 γλ 打折加起来。</span></div>
+    <div><b>蒙特卡洛的回报 G</b><span>第8层的 REINFORCE 用一局的 G 给每个动作加权，同样是“走完再算”。</span></div>
+    <div><b>偏差和方差</b><span>一直在权衡：第9层的 GAE 用 λ 在蒙特卡洛（λ = 1）和 TD（λ = 0）之间调。</span></div>
+    <div><b>没走到就学不到</b><span>第5层起策略自己也要学，就得边学边探索：ε-贪心又回来了。</span></div>
+  </div>
+</div>
+</div>
+<div class="route">
+  <h2>强化学习这条线</h2>
+  <p>按强化学习自己的脉络排，参照《强化学习快速入门与实战》和 3D 实验台：先一步决策，再一串决策；先价值方法，再策略方法，最后到大模型。每一层只多一两个零件。</p>
+  <div class="crs">
+    <h3>基础：从一步决策到一串决策</h3>
+    <a href="layer0-bandit.html"><b>第0层</b><span><i>多臂老虎机</i>：Q ← Q + α(r − Q)，ε-贪心，5 座岛。<em>第 05 讲。</em></span></a>
+    <a href="layer1-explore.html"><b>第1层</b><span><i>更聪明的探索：UCB 和汤普森采样</i>：不确定性加分、钟形信念和抽样，同一排岛，比谁的后悔值涨得慢。<em>第 05 讲 · 实验台「汤普森采样」。</em></span></a>
+    <a href="layer2-mdp.html"><b>第2层</b><span><i>一串决策：MDP 和回报</i>：状态、转移、折扣 γ，G = r₁ + γr₂ + γ²r₃ + …，回报取平均是价值 V(s)，一条石板走廊。<em>第 01 讲。</em></span></a>
+    <a href="layer3-dp.html"><b>第3层</b><span><i>知道规则就能算：动态规划</i>：贝尔曼方程、策略评估和改进、策略迭代、价值迭代，课程那张 3 × 4 网格。<em>第 01、04 讲。</em></span></a>
+    <p class="here"><b>第4层</b><span><i>不知道规则就去试：蒙特卡洛和 TD</i>：走完倒着算回报 vs 走一步就自举，TD 误差 δ，偏差和方差，还是那张网格（这一页）。<em>第 02、04 讲。</em></span></p>
+    <h3>价值线：从 Q 表到神经网络</h3>
+    <p class="soon"><b>第5层</b><span><i>Q-learning 和 SARSA</i>：目标 r + γ·max Q(s′)，每格四根 Q 小柱，悬崖边的石板路。<em>第 02 讲 · 实验台「Q-learning 石柱」。</em></span></p>
+    <p class="soon"><b>第6层</b><span><i>表存不下：线性近似</i>：Q(s,·) = Wφ(s) + b，更新是外积 αδφᵀ。<em>第 02 讲。</em></span></p>
+    <p class="soon"><b>第7层</b><span><i>DQN</i>：网络、经验回放、目标网络，再加 Double 和 Dueling。<em>第 02、06 讲 · 实验台「DQN 神经网络」。</em></span></p>
+    <h3>策略线：直接学策略</h3>
+    <p class="soon"><b>第8层</b><span><i>REINFORCE</i>：softmax 策略，∇log π · G，按回报加权的交叉熵。<em>第 07 讲。</em></span></p>
+    <p class="soon"><b>第9层</b><span><i>基线、优势和 Actor-Critic</i>：A = r + γV(s′) − V(s)，GAE 的 λ。<em>第 03、08 讲。</em></span></p>
+    <p class="soon"><b>第10层</b><span><i>旧数据再用：重要性采样和 TRPO</i>：概率比 π新 / π旧，KL 信任域。<em>第 09、10 讲。</em></span></p>
+    <p class="soon"><b>第11层</b><span><i>PPO</i>：把概率比裁剪到 1 ± ε，小车立杆。<em>第 11 讲 · 实验台「PPO 裁剪曲面」。</em></span></p>
+    <h3>大模型时代</h3>
+    <p class="soon"><b>第12层</b><span><i>RLHF</i>：有监督微调 → 奖励模型 → PPO 加 KL，微调那个唐诗 Transformer。<em>第 13 讲。</em></span></p>
+    <p class="soon"><b>第13层</b><span><i>DPO 和 GRPO</i>：不要奖励模型（成对偏好），不要价值网络（组内比较）。<em>第 11、12 讲。</em></span></p>
+    <p class="soon"><b>汇总层</b><span><i>算法地图</i>：两条主线怎样一步步修上一步的毛病，加一张选型图：动作连续吗、能试错吗、奖励从哪来。<em>全课 · 算法选型速查。</em></span></p>
+    <h3>支线：现实里的难题（可以穿插着做）</h3>
+    <p class="soon"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯。<em>第 04 讲，接在第3层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>连续动作：DDPG</i>：确定性策略，沿 Q 对动作的梯度走，两关节机械臂。<em>第 15、21 讲，接在第9层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>模仿学习和逆向 RL</i>：行为克隆、DAgger、从专家示范反推奖励。<em>第 14 讲，接在第7层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只用旧数据，压住数据外动作的 Q 值。<em>第 16–18 讲，接在第7层后面。</em></span></p>
+  </div>
+</div>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="nnviz/nnviz.js"></script>
+<script src="mvworld/mvworld.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const fmt=NV.fmt,tx=NV.tx,live=NV.live,par=v=>v<0?`(${tx(v)})`:tx(v);
+
+/* ---------- 网格世界和两种学法（和 ref/layer4.py 逐行对应，随机数用 NV.rng） ---------- */
+// 还是第3层那张网格：3 行 4 列，终点 3 (+1)，陷阱 7 (−1)，石墩 5，左下角 8；每步 −0.02，打滑 0.2，γ = 0.9
+const ROWS=3,COLS=4,GOAL=3,PIT=7,BLOCK=5,CORNER=8,NC=12,GAM=.9,PS=.2,CS=-.02,TC=8;
+const DIRS=[[-1,0],[0,1],[1,0],[0,-1]],ARROW=['↑','→','↓','←'];
+const rc=i=>[Math.floor(i/COLS),i%COLS],idx=(r,c)=>r*COLS+c,term=i=>i===GOAL||i===PIT;
+const CELLS=[...Array(NC).keys()].filter(i=>i!==BLOCK),LIVE=CELLS.filter(i=>!term(i));
+const nm=i=>{const [r,c]=rc(i);return `(${r}, ${c})`};
+function move(i,a){const [r,c]=rc(i),r2=r+DIRS[a][0],c2=c+DIRS[a][1];if(r2<0||r2>=ROWS||c2<0||c2>=COLS)return i;const j=idx(r2,c2);return j===BLOCK?i:j}
+const R=j=>j===GOAL?1:j===PIT?-1:CS;
+function qv(V,i,a){const o=[[1-PS,move(i,a)],[PS/2,move(i,(a+1)%4)],[PS/2,move(i,(a+3)%4)]];let q=0;for(const [pr,j] of o)q+=pr*(R(j)+GAM*V[j]);return q}
+function solvePolicy(){   // 第3层的价值迭代，只为拿到箭头
+  let V=Array(NC).fill(0);
+  while(true){const n=Array(NC).fill(0);for(const i of LIVE){let m=-Infinity;for(let a=0;a<4;a++)m=Math.max(m,qv(V,i,a));n[i]=m}let d=0;for(const i of CELLS)d=Math.max(d,Math.abs(n[i]-V[i]));V=n;if(d<1e-4)break}
+  const pol=Array(NC).fill(0);for(const i of LIVE){let b=0;const q=[0,1,2,3].map(a=>qv(V,i,a));for(let a=1;a<4;a++)if(q[a]>q[b])b=a;pol[i]=b}return pol;
+}
+function trueV(pol){   // 沿着这套走法的真实价值，智能体看不到，只用来画外壳和算误差
+  let V=Array(NC).fill(0);
+  while(true){const n=Array(NC).fill(0);for(const i of LIVE){if(pol){n[i]=qv(V,i,pol[i])}else{let v=0;for(let a=0;a<4;a++){const j=move(i,a);v+=.25*(R(j)+GAM*V[j])}n[i]=v}}let d=0;for(const i of CELLS)d=Math.max(d,Math.abs(n[i]-V[i]));V=n;if(d<1e-12)return V}
+}
+const POL=solvePolicy(),TRUE={opt:trueV(POL),rand:trueV(null)};
+const cfg={alpha:.1,start:'rand',pol:'opt',show:'mc',speed:'fast',seedS:1,seedE:2};
+const pol=()=>cfg.pol==='opt'?POL:null,TV=()=>TRUE[cfg.pol];
+const rms=V=>{const T=TV();let s=0;for(const i of LIVE)s+=(V[i]-T[i])**2;return Math.sqrt(s/LIVE.length)};
+let RUN=null,EP=null;
+function reset(){RUN={rS:NV.rng(cfg.seedS),rE:NV.rng(cfg.seedE),Vm:Array(NC).fill(0),Vt:Array(NC).fill(0),n:0,err:[],visits:Array(NC).fill(0)};EP=null;CMP=null}
+function newEp(){const u=RUN.rS();const s0=cfg.start==='rand'?LIVE[Math.floor(u*LIVE.length)]:CORNER;EP={s0,s:s0,steps:[],done:false,Gs:null};RUN.visits[s0]++;return EP}
+function envStep(){   // 走一步：TD 马上更新；走到头时蒙特卡洛倒着算回报再更新
+  const e=EP,s=e.s,u=RUN.rE(),P=pol();let b,slip=false;
+  if(P){const a=P[s];b=u<1-PS?a:u<1-PS/2?(a+1)%4:(a+3)%4;slip=b!==a}else b=Math.floor(u*4);
+  const s2=move(s,b),r=R(s2);
+  const vOld=RUN.Vt[s],target=r+GAM*(term(s2)?0:RUN.Vt[s2]),d=target-RUN.Vt[s];RUN.Vt[s]+=cfg.alpha*d;
+  e.steps.push({s,r,s2,b,slip,target,d,vOld,vNew:RUN.Vt[s]});e.s=s2;if(!term(s2))RUN.visits[s2]++;
+  if(term(s2)||e.steps.length>=200){
+    e.done=true;const n=e.steps.length,Gs=Array(n);let G=0;for(let t=n-1;t>=0;t--){G=e.steps[t].r+GAM*G;Gs[t]=G}e.Gs=Gs;
+    const seen=new Set();e.first=Array(n).fill(false);
+    for(let t=0;t<n;t++){const x=e.steps[t].s;if(seen.has(x))continue;seen.add(x);e.first[t]=true;e.steps[t].mOld=RUN.Vm[x];RUN.Vm[x]+=cfg.alpha*(Gs[t]-RUN.Vm[x]);e.steps[t].mNew=RUN.Vm[x]}
+    RUN.n++;RUN.err.push([rms(RUN.Vm),rms(RUN.Vt)]);
+  }
+  return e.steps[e.steps.length-1];
+}
+function runEp(){newEp();while(!EP.done)envStep();return EP}
+// 同样设置各跑 100 次、每次 300 局，误差取平均：左上角的粗线
+let CMP=null,CMPkey='';
+function compareAll(){
+  const key=[cfg.alpha,cfg.start,cfg.pol].join('|');if(CMP&&key===CMPkey)return CMP;
+  const save={RUN,EP},N=300,acc=Array.from({length:N},()=>[0,0]);
+  for(let k=1;k<=100;k++){RUN={rS:NV.rng(k),rE:NV.rng(k+1000),Vm:Array(NC).fill(0),Vt:Array(NC).fill(0),n:0,err:[],visits:Array(NC).fill(0)};
+    for(let t=0;t<N;t++){runEp();acc[t][0]+=RUN.err[t][0];acc[t][1]+=RUN.err[t][1]}}
+  RUN=save.RUN;EP=save.EP;CMP=acc.map(([a,b])=>[a/100,b/100]);CMPkey=key;return CMP;
+}
+reset();for(let k=0;k<30;k++)runEp();   // 先跑 30 局，两张表里先有点东西
+window.RL4={cfg,POL,TRUE,get RUN(){return RUN},get EP(){return EP},reset,runEp,newEp,envStep,compareAll,rms};   // 方便在控制台里做实验
+
+/* ---------- 步骤 ---------- */
+let cur=0,S=null,training=false,runTo=Infinity,timers=[],playing=false,quiet=false,shown=Infinity;
+const P={},E={},LK={},TRL=[];
+const GROUPS=['env','pol','Vx','r','lnER','G','lnRG','Vm','lnGM','F','tg','Vt','lnTB','lnTT'];
+const STEPS=[
+{t:'全程总览',all:1,code:[],
+ d:'不知道规则，只能去走。小球沿着箭头走完一局又一局，右边记下每一步的奖励。蒙特卡洛等一局走完，倒着算出每一步的回报 G，再把那一格往 G 挪一点；TD 每走一步，就拿“奖励 + γ × 下一格现在的估计”当目标，马上挪。两张表从同一批经历里学，左上角比它们离真实价值有多远。',
+ f:()=>['\\text{蒙特卡洛：}\\ V(s) \\leftarrow V(s) + \\alpha\\,(G_t - V(s))','\\text{TD：}\\ V(s) \\leftarrow V(s) + \\alpha\\,(r + \\gamma V(s\') - V(s))'],
+ fw:'两个都是第0层那一行 Q ← Q + α(目标 − Q)，只是目标换了。'},
+{t:'不知道 P：只能去走',show:['env','pol','Vx','r','lnER'],fo:['env','r'],code:[4,5,6],ep:1,
+ d:'还是第3层那张网格，箭头也是第3层算好的。但现在小球不知道转移概率：往上走会不会滑、滑到哪，它都不知道，只能真的走一走。一局从一格出发，走到终点或陷阱为止，每一步拿到的奖励记在右边这条带上，上面的箭头是这一步实际走的方向（橙色是打滑了）。半透明的石柱外壳是这套走法的真实价值，是第3层算出来的，智能体看不到，只用来对照。',
+ f:()=>{const e=EP;return ['\\tau = (s_0,\\ a_0,\\ r_1,\\ s_1,\\ a_1,\\ r_2,\\ \\ldots)',e?`\\text{这一局：从 } ${nm(e.s0).replace(/ /g,'\\ ')} \\text{ 出发，走了 } ${e.steps.length} \\text{ 步}`:'\\ldots']},
+ fw:'第3层的 P(s′ | s, a) 在这里一次都没用到：经历本身就带着 P 的信息，走得越多，平均下来越接近。'},
+{t:'蒙特卡洛：倒着算出每一步的回报',show:['G','lnRG'],fo:['r','G'],code:[10,11,12,13],ep:1,
+ d:'一局走完，从最后一步往前算：最后一步的回报就是它的奖励；往前一步，回报 = 这一步的奖励 + γ × 后一步的回报。这样一遍倒着走下来，每一步的回报 G 都有了，就是第2层那个 G，只是从后往前算更省事。',
+ f:()=>{const e=EP;if(!e||!e.done)return ['G_t = r_{t+1} + \\gamma\\, G_{t+1}'];const n=e.steps.length;
+   return ['G_t = r_{t+1} + \\gamma\\, G_{t+1}',`G_{${n-1}} = ${tx(e.steps[n-1].r)},\\quad G_0 = ${live(e.Gs[0])}`]},
+ fw:'倒着累加回报，第8层的 REINFORCE 也是这样写的。'},
+{t:'蒙特卡洛：每格往回报挪一点',show:['Vm','lnGM','F'],fo:['env','G','Vm'],code:[14,15,16,17,18],ep:1,
+ d:'有了每一步的回报，就把那一格的估计往回报挪一点：挪 α 倍的差。这就是第0层的增量更新，目标从一次奖励 r 换成了一局的回报 G。一局里同一格要是走到两次，只用第一次那一步（课程里叫首次访问）。网格上的实心石柱现在画的是蒙特卡洛这张表。',
+ f:()=>{const e=EP;if(!e||!e.done)return ['V(s_t) \\leftarrow V(s_t) + \\alpha\\,(G_t - V(s_t))'];const s=e.steps[0];
+   return ['V(s_t) \\leftarrow V(s_t) + \\alpha\\,(G_t - V(s_t))',`V(s_0) = ${tx(s.mOld)} + ${tx(cfg.alpha)} \\times (${tx(e.Gs[0])} - ${par(s.mOld)}) = ${live(s.mNew)}`]},
+ fw:'课程第 04 讲也写了每次访问的版本：一局里每到一次都算一次。走得少的时候它更省经历，在这张网格上两者差不多。'},
+{t:'TD：走一步就更新',show:['tg','Vt','lnTB','lnTT'],fo:['env','r','tg','Vt'],code:[7,8],ep:1,
+ d:'蒙特卡洛要等走完才知道回报。TD 不等：走一步，就拿“这一步的奖励 + γ × 下一格现在的估计”当目标，马上把这一格往目标挪一点。目标里用的是自己的估计，叫自举（bootstrapping）。下一格估计的价值从 TD 那张表飞到目标行，目标再飞回这一格；差值 δ 就是 TD 误差。',
+ f:()=>{const e=EP,L=e&&e.steps.length?e.steps[e.steps.length-1]:null;
+   return ['\\delta = r + \\gamma V(s\') - V(s),\\quad V(s) \\leftarrow V(s) + \\alpha\\,\\delta',L?`\\delta = ${tx(L.r)} + ${tx(GAM)} \\times ${term(L.s2)?'0':par((L.target-L.r)/GAM)} - ${par(L.vOld)} = ${live(L.d)}`:'\\ldots']},
+ fw:'这个 δ 就是第0层的误差，只是目标多了一项 γV(s′)。第5层把 V(s′) 换成 max Q(s′, a′)，就是 Q-learning。'},
+{t:'第一局：两种学法差在哪',show:[],fo:['env','G','tg','Vm','Vt'],code:[8,18],demo:1,
+ d:'两张表都清零，从左下角走一局（α 设成 0.5，看得清楚些），这一局一下都没打滑：上、上、右、右、右，最后一步走进终点拿 +1。蒙特卡洛等走完，一路上五格都知道了“后面有 +1”，全变成正的。TD 走前四步时，下一格的估计还是 0，目标只有 −0.02，这四格都只挪了一点点负；只有终点前那一格学到了 +1。TD 的好消息要一局往回传一格。',
+ f:()=>{const m=RUN.Vm,t=RUN.Vt;return ['\\text{蒙特卡洛：左下角 } '+live(m[CORNER],3)+',\\ \\text{终点前 } '+live(m[2],3),'\\text{TD：左下角 } '+live(t[CORNER],3)+',\\ \\text{终点前 } '+live(t[2],3)]},
+ fw:'TD 慢慢往回传，第2层的“信用分配”在这里看得很清楚；第9层的 GAE 用 λ 一次往回传好几步。'},
+{t:'多跑几局：谁学得准',fo:['env','Vm','Vt'],code:[3],run:300,inset:1,
+ d:'从随机一格出发跑 300 局。左上角是两张表离真实价值有多远（每格误差的均方根）：细线是这一次，粗线是同样设置跑 100 次的平均。开头蒙特卡洛降得快，因为它直接用真实的回报；TD 的消息要一格格往回传，起步慢。平均到第 235 局左右 TD 追上来，第 300 局时 TD 的误差 0.073，蒙特卡洛 0.092。',
+ f:()=>{const c=CMP;return ['\\text{误差} = \\sqrt{\\tfrac{1}{9}\\textstyle\\sum_s (V(s) - V_{\\text{真}}(s))^2}',`\\text{这一次：蒙特卡洛 } ${live(RUN.err.length?RUN.err[RUN.err.length-1][0]:rms(RUN.Vm),3)},\\ \\text{TD } ${live(RUN.err.length?RUN.err[RUN.err.length-1][1]:rms(RUN.Vt),3)}`,c?`\\text{100 次平均，第 300 局：} ${tx(c[299][0],3)} \\text{ 对 } ${tx(c[299][1],3)}`:'']},
+ fw:'课程第 04 讲说 TD 是动态规划和蒙特卡洛之间的桥：像蒙特卡洛一样从经历里学，又像动态规划一样用估计更新估计。'},
+{t:'为什么：偏差和方差',fo:['env','Vm','Vt'],code:[1],inset:1,prefill:300,
+ d:'蒙特卡洛的目标是真实的回报，平均下来没有偏差；可每一局滑不滑、滑几次都不一样，回报差得多，估计就一直在抖（方差大）。TD 的目标只含一步的随机，抖得少；但它用的是自己的估计，开头估计不准，目标也跟着偏（有偏差），要等估计慢慢变准。把「石柱」在两张表之间切换，看哪张更贴着外壳。',
+ f:()=>['\\text{蒙特卡洛：目标 } G_t\\ \\ \\text{无偏，方差大}','\\text{TD：目标 } r + \\gamma V(s\')\\ \\ \\text{有偏，方差小}',`\\alpha = ${live(cfg.alpha)}`],
+ fw:'到底谁更好要看问题：一局很长、回报很吵时 TD 占优（试试第三个小实验）；第9层的 GAE 用 λ 在两者之间连续地调。'}
+];
+const introOf=gid=>STEPS.findIndex(st=>(st.show||[]).includes(gid));
+const onAt=(gid,i)=>!!STEPS[i].all||(introOf(gid)>0&&introOf(gid)<=i);
+
+/* ---------- 代码面板 ---------- */
+function codeLines(){
+  const e=EP,L=e&&e.steps.length?e.steps[e.steps.length-1]:null,done=e&&e.done&&shown>=e.steps.length;
+  return [
+    ['import numpy as np'],
+    [`alpha, gamma = ${fmt(cfg.alpha)}, 0.9`,'# 步长；折扣',1],
+    ['V_mc, V_td = np.zeros(12), np.zeros(12)','# 两张表，从 0 开始'],
+    ['for episode in range(300):',`# → 第 ${RUN.n} 局`,1],
+    ['    s, steps, done = env.reset(), [], False','# 不知道 P：只能去走'],
+    ['    while not done:'],
+    ['        s2, r, done = env.step(s, policy[s])',L?`# → ${nm(L.s)} → ${nm(L.s2)}，r = ${fmt(L.r)}`:'',!!L],
+    ['        target = r + gamma * V_td[s2] * (not done)',L?`# → 目标 = ${fmt(L.target)}`:'# TD：自举',!!L],
+    ['        V_td[s] += alpha * (target - V_td[s])',L?`# → V_td = ${fmt(L.vNew)}`:'# 走一步就更新',!!L],
+    ['        steps.append((s, r)); s = s2'],
+    ['    G, Gs = 0.0, []','# 蒙特卡洛：走完再倒着算'],
+    ['    for s, r in reversed(steps):'],
+    ['        G = r + gamma * G',done?`# → 第一步的 G = ${fmt(e.Gs[0])}`:'',done],
+    ['        Gs.insert(0, G)'],
+    ['    seen = set()'],
+    ['    for (s, r), G in zip(steps, Gs):'],
+    ['        if s in seen: continue','# 只用第一次到这一格的那一步'],
+    ['        seen.add(s)'],
+    ['        V_mc[s] += alpha * (G - V_mc[s])',done?`# → 起点 ${fmt(e.steps[0].mNew)}`:'',done]
+  ];
+}
+
+/* ---------- 面板和读数 ---------- */
+let lastPanel=0;
+function panel(){
+  lastPanel=NV.clock();const s=STEPS[cur];
+  $('#cnt').textContent=cur?`第 ${cur} 步 / 共 ${STEPS.length-1} 步`:'总览';
+  $('#st').textContent=s.t;$('#sd').textContent=s.d;
+  NV.formulas($('#sf'),s.f());$('#sb').innerHTML='';
+  $('#fw').innerHTML='<b>往后看：</b>';$('#fw').append(s.fw);
+  NV.code($('#code'),codeLines(),s.code,{maxCol:46});
+}
+function ui(force){
+  const e=EP,n=e?Math.min(e.steps.length,shown):0;
+  $('#rN').textContent=RUN.n;$('#rM').textContent=fmt(rms(RUN.Vm),3);$('#rT').textContent=fmt(rms(RUN.Vt),3);$('#rS').textContent=n;
+  $('#bTrain').textContent=training?'暂停':'连续跑';
+  const unseen=LIVE.filter(i=>!RUN.visits[i]);
+  let st=`<b>跑了 ${RUN.n} 局：蒙特卡洛离真实价值 ${fmt(rms(RUN.Vm),3)}，TD ${fmt(rms(RUN.Vt),3)}。</b>`;
+  st+=cfg.pol==='opt'?' 小球沿着第3层的箭头走。':' 小球随便走，四个方向各 1/4。';
+  if(unseen.length)st+=` 还有 ${unseen.length} 格一次都没走到：${unseen.map(nm).join('、')}，那里两张表都还是 0。`;
+  $('#status').innerHTML=st;
+  if(force||!training||NV.clock()-lastPanel>.15)panel();
+}
+
+/* ---------- 左上角：两张表的误差 ---------- */
+const MC_COL='#A78BFA',TD_COL='#00F2A9';
+function drawInset(){
+  const on=!!S&&(STEPS[cur].inset||training);$('#inset').hidden=!on;if(!on)return;
+  if(STEPS[cur].inset)compareAll();
+  const W=280,H=130,X0=30,X1=262,Y0=H-16,Y1=10,N=Math.max(300,RUN.err.length),ym=.7,Y=v=>(Y0-Math.min(ym,v)/ym*(Y0-Y1)).toFixed(1),X=t=>(X0+t/(N-1)*(X1-X0)).toFixed(1);
+  let h=`<line x1="${X0}" x2="${X1}" y1="${Y0}" y2="${Y0}" stroke="#334155"/>`;
+  [0,.2,.4,.6].forEach(v=>h+=`<text x="${X0-4}" y="${+Y(v)+3}" text-anchor="end" fill="#64748B">${v}</text>`);
+  const line=(a,k,col,w)=>{const st=Math.max(1,Math.ceil(a.length/240)),o=[];for(let t=0;t<a.length;t+=st)o.push(X(t)+','+Y(a[t][k]));o.push(X(a.length-1)+','+Y(a[a.length-1][k]));return `<polyline points="${o.join(' ')}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linejoin="round"${w<2?' stroke-opacity=".75"':''}/>`};
+  if(CMP&&CMPkey===[cfg.alpha,cfg.start,cfg.pol].join('|')){h+=line(CMP,0,MC_COL,2.4)+line(CMP,1,TD_COL,2.4)}
+  if(RUN.err.length>1)h+=line(RUN.err,0,MC_COL,1)+line(RUN.err,1,TD_COL,1);
+  h+=`<text x="${X1-2}" y="${Y1+8}" text-anchor="end" fill="${MC_COL}">蒙特卡洛</text><text x="${X1-2}" y="${Y1+20}" text-anchor="end" fill="${TD_COL}">TD</text>`;
+  h+=`<text x="${X0}" y="${H-2}" fill="#64748B">第 1 局</text><text x="${X1}" y="${H-2}" text-anchor="end" fill="#64748B">第 ${N} 局</text>`;
+  $('#insetSvg').innerHTML=h;$('#insetT').textContent='离真实价值多远（粗线：100 次平均）';
+}
+
+/* ---------- 3D ---------- */
+/* ---------- 会变的连线：端点跟着这一局、这一格变（样子和 NV.links 一样） ---------- */
+// n 条线的位置；set([{a, b, w, dim}]) 重新连，没用上的线不画；颜色看 w 的正负，亮度看 |w| / 最大值
+function dynLinks(S,group,n,seed){
+  if(!S._lnm)S._lnm=new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.42,blending:THREE.AdditiveBlending,depthWrite:false});
+  const SEG=14,pos=new Float32Array(n*SEG*6),col=new Float32Array(n*SEG*6),rr=NV.rng(seed||11),off=[...Array(n)].map(()=>[(rr()-.5)*.6,.15+(rr()-.5)*.5]);
+  const ge=new THREE.BufferGeometry();ge.setAttribute('position',new THREE.BufferAttribute(pos,3));ge.setAttribute('color',new THREE.BufferAttribute(col,3));
+  const ls=new THREE.LineSegments(ge,S._lnm);ls.frustumCulled=false;S.add(group,ls);
+  const D={items:[]},cq=new THREE.Vector3(),tc=new THREE.Color(),m=new THREE.Vector3();
+  D.set=items=>{
+    D.items=items.slice(0,n);const mx=Math.max(1e-9,...D.items.map(t=>Math.abs(t.w)));
+    for(let i=0;i<n;i++){const t=D.items[i],base=i*SEG*2;
+      if(!t){col.fill(0,base*3,(base+SEG*2)*3);continue}
+      m.copy(t.a).add(t.b).multiplyScalar(.5);m.y+=off[i][0];m.z+=off[i][1];
+      for(let s=0;s<SEG;s++)for(let e=0;e<2;e++){const u=(s+e)/SEG,k=1-u;cq.copy(t.a).multiplyScalar(k*k).addScaledVector(m,2*k*u).addScaledVector(t.b,u*u);pos.set([cq.x,cq.y,cq.z],(base+s*2+e)*3)}
+      tc.copy(NV.flowColor(t.w,'fwd')).multiplyScalar((.18+.82*Math.pow(Math.min(1,Math.abs(t.w)/mx),.8))*(t.dim?.06:1));
+      for(let v=0;v<SEG*2;v++)col.set([tc.r,tc.g,tc.b],(base+v)*3);
+    }
+    ge.attributes.position.needsUpdate=true;ge.attributes.color.needsUpdate=true;return D;
+  };
+  D.spark=(delay=0,per=2)=>{D.items.forEach(t=>{if(t.dim)return;for(let k=0;k<per;k++)S.spark(t.a,t.b,{delay:delay+Math.random()*.55,color:NV.flowColor(t.w,'fwd')})})};
+  return D;
+}
+const CW=.44,TX=-.2,YR=1.85,YG=1.05,YT=.25,XV=4.5,YM=1.55,YV=-.55,VC=.5;
+function build(){
+  S=NV.stage($('#stage'),{floor:-2.4});
+  MV.view(S,'raised');
+  // 环境：mvworld 的石板网格、终点门、陷阱、箭头、价值石柱和外壳
+  const G=E.G=MV.grid(S,{group:'env',rows:ROWS,cols:COLS,cell:1,x:-8.6,y:0,z:0,block:[[1,1]],holes:[[1,3]]});
+  MV.gate(S,{group:'env',at:G.pos(0,3),size:.8,delay:.3});MV.pit(S,{group:'env',at:G.pos(1,3),delay:.35});
+  S.label('<b>+1</b>',G.pos(0,3,1.15).toArray(),{group:'env',cls:'end'});
+  S.label('<b>−1</b>',G.pos(1,3,.45).toArray(),{group:'env',cls:'bad'});
+  S.label('左下角',G.pos(2,0).add(new THREE.Vector3(0,-.3,.75)).toArray(),{group:'env',cls:'sm',minPPU:22});
+  E.agent=MV.agent(S,{group:'env',at:G.pos(2,0)});
+  E.pol=MV.policy(S,{group:'pol',grid:G});
+  const skip=(r,c)=>idx(r,c)===BLOCK||term(idx(r,c));
+  E.Fx=MV.field(S,{group:'Vx',grid:G,scale:1,maxH:1.05,size:.36,ghost:true,skip});
+  E.F=MV.field(S,{group:'F',grid:G,scale:1,maxH:1.05,size:.22,skip,delay:.2});
+  S.label('<b>网格世界</b><span> 和第3层同一张</span>',[-8.6,2.4,0],{group:'env',title:true});
+  S.box('env',{x:-8.6,y:.6,w:5.4,h:3.6});
+  // 计算：nnviz 的奖励带、回报、TD 目标，两张价值表
+  const w=(id,o)=>P[id]=NV.wall(S,Object.assign({id,cell:CW,rows:1,cols:TC,x:TX,depth:[.08,.5],scale:1},o));
+  w('r',{y:YR});w('G',{y:YG});w('tg',{y:YT});
+  const x0=TX-TC*CW/2-.8;
+  S.label('<b>r</b><span> 奖励</span>',[x0,YR,0],{group:'r',title:true});
+  S.label('<b>G</b><span> 回报</span>',[x0,YG,0],{group:'G',title:true});
+  S.label('<b>r + γV(s′)</b><span> TD 目标</span>',[x0-.25,YT,0],{group:'tg',title:true});
+  for(let k=0;k<TC;k++)TRL.push(S.label('',[P.r.px(k),YR+.4,0],{group:'r',cls:'tr',minPPU:34}));
+  E.more=S.label('',[TX+TC*CW/2+.3,YR+.4,0],{group:'r',cls:'tr',minPPU:30});
+  P.Vm=NV.wall(S,{id:'Vm',x:XV,y:YM,rows:ROWS,cols:COLS,cell:VC,scale:1,label:'V 蒙特卡洛',sub:'走完再更新'});
+  P.Vt=NV.wall(S,{id:'Vt',x:XV,y:YV,rows:ROWS,cols:COLS,cell:VC,scale:1,label:'V TD',sub:'走一步就更新'});
+  [[GOAL,'+1'],[PIT,'−1'],[BLOCK,'墩']].forEach(([i,t])=>{const [r,c]=rc(i);[['Vm',P.Vm],['Vt',P.Vt]].forEach(([g,W])=>S.label(t,[W.px(c),W.py(r),.6],{group:g,cls:'sm',minPPU:50}))});
+  // 连线：奖励 → 回报（倒着累加），其余跟着这一局变
+  const col=[];for(let k=0;k<TC;k++)col.push([0,k,0,k]);
+  LK.RG=NV.links(S,{from:P.r,to:P.G,pairs:col,mode:'fwd',group:'lnRG',seed:53});
+  LK.ER=dynLinks(S,'lnER',TC,31);   // 第 k 步走进的格子 → 奖励带第 k 格
+  LK.GM=dynLinks(S,'lnGM',TC,37);   // 回报 → 蒙特卡洛表里那一格
+  LK.TB=dynLinks(S,'lnTB',TC,41);   // TD 表里下一格的估计 → 目标（自举）
+  LK.TT=dynLinks(S,'lnTT',TC,43);   // 目标 → TD 表里这一格
+  MV.stars(S);
+  S.refit=()=>fitFor(cur);
+  S.hover(e=>{
+    const ms=[];['r','G','tg','Vm','Vt'].forEach(g=>{if(S.visible(g))ms.push(P[g].mesh)});if(S.visible('env'))ms.push(...G.meshes);if(S.visible('F'))ms.push(...E.F.meshes);if(S.visible('Vx'))ms.push(...E.Fx.meshes);
+    const h=S.pick(e,ms);if(!h)return null;const W=h.object.userData.wall;
+    const cell=i=>i===BLOCK?'石墩：走不进去':term(i)?(i===GOAL?'终点：走进来 +1':'陷阱：掉进来 −1'):`${nm(i)}：蒙特卡洛 ${fmt(RUN.Vm[i],3)}，TD ${fmt(RUN.Vt[i],3)}，真实 ${fmt(TV()[i],3)}<br>到过 ${RUN.visits[i]} 次`;
+    if(!W){const mv=h.object.userData.mv;return mv?{html:cell(idx(mv.r,mv.c))}:null}
+    if(W.id==='Vm'||W.id==='Vt')return {html:cell(h.instanceId)};
+    const k=h.instanceId,ep=EP;if(!ep||k>=Math.min(ep.steps.length,shown))return {html:`第 ${k+1} 步：这一局没有走到这一步`};
+    const st=ep.steps[k];
+    if(W.id==='r')return {html:`第 ${k+1} 步：${nm(st.s)} → ${nm(st.s2)}${st.slip?'（打滑）':''}，r = ${fmt(st.r)}`};
+    if(W.id==='G')return {html:ep.done?`G<sub>${k}</sub> = ${fmt(ep.Gs[k],3)}${ep.first[k]?'':'（这一格前面到过，不用它）'}`:'走完才算'};
+    return {html:`目标 = ${fmt(st.r)} + 0.9 × ${term(st.s2)?'0':fmt((st.target-st.r)/GAM,3)} = ${fmt(st.target,3)}，δ = ${fmt(st.d,3)}`};
+  });
+  refresh();
+}
+/* 把这一局画上去：upto 是画到第几步；gOn 时回报和蒙特卡洛的连线也画上 */
+function showTape(upto,gOn){
+  const e=EP,n=e?Math.min(e.steps.length,upto===undefined?e.steps.length:upto):0;shown=upto===undefined?Infinity:upto;
+  const gShow=e&&e.done&&n>=e.steps.length&&gOn!==false,rr=[],gg=[],tt=[];
+  for(let k=0;k<TC;k++){const st=k<n?e.steps[k]:null;rr.push(st?st.r:0);gg.push(st&&gShow?e.Gs[k]:0);tt.push(st?st.target:0);
+    TRL[k].el.textContent=st?ARROW[st.b]:'';TRL[k].el.classList.toggle('s',!!(st&&st.slip))}
+  P.r.set(rr);P.G.set(gg);P.tg.set(tt);
+  E.more.el.textContent=e&&e.steps.length>TC&&n>TC?`…还有 ${e.steps.length-TC} 步`:'';
+  const dimK=k=>k>=n;LK.RG.weights(rr.slice(),k=>dimK(k)||!gShow);
+  const er=[],gm=[],tb=[],ttl=[];
+  for(let k=0;k<Math.min(n,TC);k++){const st=e.steps[k],[r2,c2]=rc(st.s2),[r1,c1]=rc(st.s);
+    er.push({a:E.G.pos(r2,c2,term(st.s2)&&st.s2===PIT?-.1:.15),b:P.r.pos(0,k),w:st.r});
+    if(!term(st.s2))tb.push({a:P.Vt.pos(r2,c2),b:P.tg.pos(0,k),w:st.target-st.r||.01});
+    ttl.push({a:P.tg.pos(0,k),b:P.Vt.pos(r1,c1),w:st.target||.01});
+    if(gShow&&e.first[k])gm.push({a:P.G.pos(0,k),b:P.Vm.pos(r1,c1),w:e.Gs[k]})}
+  LK.ER.set(er);LK.TB.set(tb);LK.TT.set(ttl);LK.GM.set(gm);
+}
+function showTables(){
+  const g2=V=>[0,1,2].map(r=>[0,1,2,3].map(c=>V[idx(r,c)]));
+  P.Vm.set(g2(RUN.Vm));P.Vt.set(g2(RUN.Vt));E.F.set(g2(cfg.show==='mc'?RUN.Vm:RUN.Vt));E.Fx.set(g2(TV()));
+  const PL=pol();E.pol.set([0,1,2].map(r=>[0,1,2,3].map(c=>{const i=idx(r,c);if(!LIVE.includes(i))return null;if(!PL)return [.25,.25,.25,.25];const v=[0,0,0,0];v[PL[i]]=1;return v})));
+}
+function refresh(){
+  if(S){showTape();showTables();if(!E.agent.busy()){const [r,c]=rc(EP?EP.s:CORNER);E.agent.place(E.G.pos(r,c,EP&&EP.s===PIT?-.15:0))}}
+  ui();drawInset();
+}
+function finishAnim(){if(timers.length){timers.forEach(clearTimeout);timers=[];playing=false;refresh()}}
+const at=(f,s)=>timers.push(setTimeout(f,s*1000));
+/* 走一步（带动画）：小球走过去 → 奖励进带子 → TD：下一格的估计飞到目标，目标飞回这一格；走完一局再倒着算回报、更新蒙特卡洛的表 */
+function stepAnimated(t0=0){
+  if(!EP||EP.done)newEp();
+  const e=EP,mOld=RUN.Vm.slice(),tOld=RUN.Vt.slice();
+  if(e.steps.length===0&&S)at(()=>{showTape(0,false);const [r,c]=rc(e.s0);E.agent.place(E.G.pos(r,c))},t0);
+  const st=envStep(),k=e.steps.length-1;
+  if(!S||NV.RM){if(t0===0)refresh();return 0}
+  const vis=g=>S.group(g).vis,G=E.G,C=NV.colors(),d=cfg.speed==='slow'||!training?1:.5,[r2,c2]=rc(st.s2),[r1,c1]=rc(st.s);
+  let t=t0;
+  at(()=>{E.agent.hop(G.pos(r2,c2,st.s2===PIT?-.15:0),{dur:.4*d})},t);t+=.42*d;
+  if(k<TC&&vis('r')){S.spark(G.pos(r2,c2,.15),P.r.pos(0,k),{delay:t-t0,dur:.5*d,color:NV.flowColor(st.r,'fwd')});at(()=>{showTape(k+1,false);P.Vt.set([0,1,2].map(r=>[0,1,2,3].map(c=>tOld[idx(r,c)])))},t+.5*d);t+=.55*d}
+  if(k<TC&&vis('tg')){
+    if(!term(st.s2))S.spark(P.Vt.pos(r2,c2),P.tg.pos(0,k),{delay:t-t0,dur:.5*d,color:NV.flowColor(st.target-st.r,'fwd')});
+    S.spark(P.tg.pos(0,k),P.Vt.pos(r1,c1),{delay:t-t0+.5*d,dur:.5*d,color:C.res});t+=1.05*d;
+    at(()=>{showTables();P.Vm.set([0,1,2].map(r=>[0,1,2,3].map(c=>e.done?mOld[idx(r,c)]:RUN.Vm[idx(r,c)])))},t);
+  }else at(()=>{showTables();if(e.done)P.Vm.set([0,1,2].map(r=>[0,1,2,3].map(c=>mOld[idx(r,c)])))},t);
+  if(e.done){
+    const n=Math.min(e.steps.length,TC);
+    if(vis('G')){for(let j=n-1;j>=0;j--){const tj=t+(n-1-j)*.18*d;S.spark(P.r.pos(0,j),P.G.pos(0,j),{delay:tj-t0,dur:.3*d,color:NV.flowColor(e.steps[j].r,'fwd')});if(j<n-1)S.spark(P.G.pos(0,j+1),P.G.pos(0,j),{delay:tj-t0,dur:.3*d,color:C.fwd})}
+      t+=n*.18*d+.3*d;at(()=>showTape(undefined,true),t)}
+    if(vis('Vm')){for(let j=0;j<n;j++)if(e.first[j]){const [ra,ca]=rc(e.steps[j].s);S.spark(P.G.pos(0,j),P.Vm.pos(ra,ca),{delay:t-t0,dur:.6*d,color:C.res})}t+=.65*d;at(()=>{showTables();if(vis('Vm'))P.Vm.flash()},t)}
+    at(()=>{refresh();ui(true)},t+.05);
+  }else at(()=>ui(true),t);
+  return t-t0;
+}
+function episodeAnimated(){
+  finishAnim();if(!EP||EP.done)newEp();
+  playing=true;let t=0;const e=EP;
+  while(!e.done)t+=stepAnimated(t)+.06;
+  at(()=>{playing=false;timers=[];refresh()},t+.1);
+}
+function fitFor(i){
+  const s=STEPS[i];if(s.all)return S.fitAll();
+  if(!s.inset)return S.fit(s.fo);
+  S.boxes.pad={x:-12.6,y:4.6,w:.1,h:.1};const f=S.fit([...s.fo,'pad']);delete S.boxes.pad;return f;   // 给左上角的小图让出位置
+}
+function go(i,{anim}){
+  finishAnim();training=false;cur=i;const s=STEPS[i];
+  if(!quiet){
+    if(s.demo){Object.assign(cfg,{start:'corner',seedS:1,seedE:3,pol:'opt',alpha:.5});reset();syncCtl()}          // 这串随机数的第一局一下都没打滑
+    if(s.run){if(cfg.start!=='rand'||cfg.seedE!==2||cfg.pol!=='opt'||cfg.alpha===.5){Object.assign(cfg,{start:'rand',seedS:1,seedE:2,pol:'opt',alpha:.1});syncCtl()}reset()}
+    if(s.prefill&&RUN.n<s.prefill){if(cfg.start!=='rand'&&RUN.n<=1){Object.assign(cfg,{start:'rand',seedS:1,seedE:2,alpha:.1});syncCtl();reset()}while(RUN.n<s.prefill)runEp()}   // 从第5步那一局直接过来时，换回随机起点先跑 300 局
+  }
+  if(S){
+    GROUPS.forEach(gid=>{
+      if(!onAt(gid,i)){S.show(gid,false);return}
+      const intro=introOf(gid);
+      S.show(gid,true,!anim?-1:s.all?.15:intro===i?(gid==='env'?.1:.6):-1);
+    });
+    S.clearSparks();
+  }
+  refresh();
+  if(!quiet){
+    if(anim&&S&&(s.ep||s.demo))at(()=>episodeAnimated(),.9);
+    else if(s.demo&&!EP)runEp();
+    if(s.run){if(anim&&S){training=true;runTo=s.run}else while(RUN.n<s.run)runEp()}
+  }
+  if(S)S.fly(fitFor(i));
+  refresh();ui(true);
+}
+
+try{if(window.THREE&&THREE.OrbitControls&&window.NV&&window.MV){build();$('#load').remove()}}catch(e){S=null;console.error(e)}
+if(!S)$('#load').textContent='3D 视图加载失败，公式、代码和读数仍可使用。';
+const ctl=NV.steps({steps:STEPS,dots:$('#dots'),prev:$('#prev'),next:$('#next'),play:$('#play'),onGo:go,dwell:13});
+ctl.start();
+$('#ov').addEventListener('click',()=>{ctl.setPlay(false);ctl.go(0)});
+
+/* ---------- 控件 ---------- */
+function syncCtl(){
+  $('#sA').value=cfg.alpha;$('#vA').textContent=fmt(cfg.alpha);
+  $$('[data-st]').forEach(b=>b.classList.toggle('on',b.dataset.st===cfg.start));
+  $$('[data-pol]').forEach(b=>b.classList.toggle('on',b.dataset.pol===cfg.pol));
+  $$('[data-show]').forEach(b=>b.classList.toggle('on',b.dataset.show===cfg.show));
+  $$('[data-sp]').forEach(b=>b.classList.toggle('on',b.dataset.sp===cfg.speed));
+}
+syncCtl();
+const after=()=>{refresh();ui(true)};
+const restart=()=>{finishAnim();training=false;reset();after()};
+$('#sA').addEventListener('input',e=>{cfg.alpha=+e.target.value;syncCtl();ui(true);drawInset()});   // 只影响之后的更新
+$$('[data-st]').forEach(b=>b.addEventListener('click',()=>{if(cfg.start===b.dataset.st)return;cfg.start=b.dataset.st;syncCtl();restart()}));
+$$('[data-pol]').forEach(b=>b.addEventListener('click',()=>{if(cfg.pol===b.dataset.pol)return;cfg.pol=b.dataset.pol;syncCtl();restart()}));
+$$('[data-show]').forEach(b=>b.addEventListener('click',()=>{cfg.show=b.dataset.show;syncCtl();after()}));
+$$('[data-sp]').forEach(b=>b.addEventListener('click',()=>{cfg.speed=b.dataset.sp;syncCtl()}));
+$('#bStep').addEventListener('click',()=>{if(playing)finishAnim();training=false;stepAnimated();ui(true)});
+$('#bEp').addEventListener('click',()=>{training=false;episodeAnimated();ui(true)});
+$('#bReset').addEventListener('click',restart);
+$('#bTrain').addEventListener('click',()=>{finishAnim();training=!training;runTo=Infinity;accE=0;after()});
+const SCN={
+  corner:{start:'corner',alpha:.1,pol:'opt',step:6},
+  big:{start:'rand',alpha:.4,pol:'opt',step:7},
+  rand:{start:'rand',alpha:.1,pol:'rand',step:6}
+};
+$$('[data-try]').forEach(b=>b.addEventListener('click',()=>{
+  const sc=SCN[b.dataset.try];finishAnim();ctl.setPlay(false);
+  Object.assign(cfg,{start:sc.start,alpha:sc.alpha,pol:sc.pol,seedS:1,seedE:2,speed:'fast'});reset();syncCtl();
+  quiet=true;ctl.go(sc.step,false);quiet=false;
+  training=true;runTo=300;accE=0;after();
+  $('#stage').scrollIntoView({behavior:NV.RM?'auto':'smooth',block:'center'});
+}));
+
+/* ---------- 连续跑 ---------- */
+let accE=0,lastT=NV.clock();
+(function tick(){
+  requestAnimationFrame(tick);const now=NV.clock(),dt=Math.min(.1,now-lastT);lastT=now;
+  if(!training)return;
+  if(cfg.speed==='slow'){if(!playing&&!timers.length)episodeAnimated()}
+  else{
+    accE+=dt*30;let n=0;
+    while(accE>=1&&n<10&&RUN.n<runTo){runEp();accE-=1;n++}
+    if(n){if(S&&!NV.RM){const [r,c]=rc(EP.s);E.agent.hop(E.G.pos(r,c,EP.s===PIT?-.15:0),{dur:.12})}refresh()}
+  }
+  if(RUN.n>=runTo){training=false;after()}
+})();
+}
+</script>
+</body>
+</html>

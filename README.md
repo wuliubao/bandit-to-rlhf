@@ -12,8 +12,9 @@
 | 第1层 | [更聪明的探索](https://wuliubao.github.io/bandit-to-rlhf/layer1-explore.html) | UCB 给拉得少的加分；汤普森采样给每台一条信念曲线，各抽一个数取最大；三种方法用同一串随机数比后悔值 |
 | 第2层 | [一串决策：MDP 和回报](https://wuliubao.github.io/bandit-to-rlhf/layer2-mdp.html) | 一条石板走廊：状态、动作、转移概率；奖励按 γ 打折加成回报 G；地面打滑后每局回报不同，取平均是价值 V(s) |
 | 第3层 | [知道规则就能算：动态规划](https://wuliubao.github.io/bandit-to-rlhf/layer3-dp.html) | 课程第 01 讲的 3 × 4 网格：逐格套贝尔曼方程，策略评估、策略改进、策略迭代、价值迭代 |
+| 第4层 | [不知道规则就去试：蒙特卡洛和 TD](https://wuliubao.github.io/bandit-to-rlhf/layer4-mc-td.html) | 还是那张网格，不知道 P：蒙特卡洛走完倒着算回报再更新，TD 走一步就用 r + γV(s′) 更新；同一批经历比误差，讲偏差和方差 |
 
-后面还有第4到第13层、汇总层和四条支线，从蒙特卡洛和 TD、Q-learning、DQN，到 REINFORCE、Actor-Critic、PPO，再到 RLHF、DPO 和 GRPO。完整路线和每层的设计在 [docs/plan.md](docs/plan.md)，排法参照极客时间《强化学习快速入门与实战》和强化学习 3D 实验台。
+后面还有第5到第13层、汇总层和四条支线，从 Q-learning、DQN，到 REINFORCE、Actor-Critic、PPO，再到 RLHF、DPO 和 GRPO。完整路线和每层的设计在 [docs/plan.md](docs/plan.md)，排法参照极客时间《强化学习快速入门与实战》和强化学习 3D 实验台。
 
 ## 风格和组件库
 
@@ -45,4 +46,5 @@ python layer1.py       # 第1层：三种方法各跑一次，再各跑 200 次�
 python layer1_ctr.py   # 第1层第3步：换成课程的点击率例子，UCB 的 c 要跟着改（需要 NumPy）
 python layer2.py       # 第2层：走廊上的精确 V，打滑时每局的回报
 python layer3.py       # 第3层：策略评估、策略迭代、价值迭代，换每步的奖励看箭头怎么变
+python layer4.py       # 第4层：蒙特卡洛和 TD 吃同一批经历，不同 α 下的平均误差
 ```

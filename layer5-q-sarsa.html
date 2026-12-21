@@ -94,7 +94,7 @@
 <div>
   <h2>这些零件后面去哪了</h2>
   <div class="parts">
-    <div><b>Q 表</b><span>第6层格子多到存不下，就用 Wφ(s) + b 一次算出四个 Q；第7层换成神经网络。</span></div>
+    <div><b>Q 表</b><span>第6层位置变成实数、表存不下，就用 Wφ(s) 一次算出四个 Q；第7层换成神经网络。</span></div>
     <div><b>Q-learning 的目标 r + γ·max Q(s′, a′)</b><span>第7层 DQN 原样用它，只是 max 那一项换成目标网络来算；Double DQN 再把选动作和估值分开，治 max 带来的高估。</span></div>
     <div><b>离策略（off-policy）</b><span>Q-learning 学的不是自己正在走的策略，所以旧经历也能拿来学：第7层的经验回放、支线的离线 RL 都靠这一点。</span></div>
     <div><b>同策略（on-policy）</b><span>SARSA 学的就是自己正在走的策略；第8层起的策略梯度、第11层的 PPO 也是同策略，第10层用重要性采样把旧数据借来用。</span></div>
@@ -114,7 +114,7 @@
     <a href="layer4-mc-td.html"><b>第4层</b><span><i>不知道规则就去试：蒙特卡洛和 TD</i>：走完倒着算回报 vs 走一步就自举，TD 误差 δ，偏差和方差，还是那张网格。<em>第 02、04 讲。</em></span></a>
     <h3>价值线：从 Q 表到神经网络</h3>
     <p class="here"><b>第5层</b><span><i>边走边学怎么走：Q-learning 和 SARSA</i>：每格四根 Q 小柱，目标取下一格最大的 Q 还是下一步真正要做的那个，悬崖边学出两条路（这一页）。<em>第 02 讲 · 实验台「Q-learning 石柱」。</em></span></p>
-    <p class="soon"><b>第6层</b><span><i>表存不下：线性近似</i>：Q(s,·) = Wφ(s) + b，更新是外积 αδφᵀ。<em>第 02 讲。</em></span></p>
+    <a href="layer6-linear.html"><b>第6层</b><span><i>表存不下：线性近似</i>：地面变滑，位置是两个实数；32 个特征 φ(s)，Q(s, ·) = Wφ(s)，更新是外积 αδφᵀ，讲泛化和特征宽度。<em>第 02 讲。</em></span></a>
     <p class="soon"><b>第7层</b><span><i>DQN</i>：网络、经验回放、目标网络，再加 Double 和 Dueling。<em>第 02、06 讲 · 实验台「DQN 神经网络」。</em></span></p>
     <h3>策略线：直接学策略</h3>
     <p class="soon"><b>第8层</b><span><i>REINFORCE</i>：softmax 策略，∇log π · G，按回报加权的交叉熵。<em>第 07 讲。</em></span></p>

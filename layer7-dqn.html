@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>强化学习 第7层 DQN</title>
+<meta name="claude:search" content="强化学习第7层：DQN。还是第6层那条滑的悬崖石板路，Q 不再用人挑的 32 个特征算，换成一张小神经网络：输入位置 (x, z) 两个数，32 个 ReLU 隐藏单元，输出四个 Q；最后一层和第6层的 Wφ(s) 一样。反向传播一步改两层，经验回放从 10000 条里随机抽 32 条一起学，目标网络每 200 步才照抄一次。拿掉目标网络 Q 值会炸到几百万。石板上画出 32 个隐藏单元各自划的一条线。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=JetBrains+Mono:wght@400&family=Noto+Sans+SC:wght@400;600;900&family=Sofia+Sans+Condensed:wght@800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="nnviz/nnviz.css">
+<style>
+.seg{margin-top:10px}
+.fx math{font-size:15px}
+.lb.end{color:#7DD3FC;font-weight:600;font-size:15px}
+.lb.bad{color:#F97316;font-weight:600;font-size:14px}
+.lb.act{color:#64748B;font-size:13px;font-weight:600}
+.lb.act.on{color:#00F2A9}
+.inset{width:min(300px,58%)}
+.inset svg text{font:10px "Instrument Sans",system-ui,sans-serif}
+.key i.dot{border-radius:50%}
+.route{margin-top:clamp(28px,4vw,48px)}
+.route>p{color:var(--mute);margin:0 0 16px;max-width:72ch}
+.crs .soon b{color:#475569}
+.crs span a{display:inline;padding:0;border:0;border-radius:0;background:none;color:var(--acc);text-decoration:none;white-space:normal}
+.crs i{font-style:normal;color:var(--ink)}
+.crs em{font-style:normal;color:#64748B}
+.crs h3{margin:14px 0 0;font-size:13px;font-weight:600;letter-spacing:.12em;color:var(--mute)}
+.crs h3:first-child{margin-top:0}
+.crs a,.crs p{grid-template-columns:5.2em minmax(0,1fr)}
+.crs b{white-space:nowrap}
+@media (max-width:520px){.crs a,.crs p{grid-template-columns:4.3em minmax(0,1fr);gap:10px;padding:10px 12px}.crs b{font-size:18px}}
+</style>
+</head>
+<body>
+<header class="band"><div class="in">
+<h1>第7层：让网络自己学特征</h1>
+<p>第6层的 32 个特征是人挑的：放在哪、多宽，挑窄了像查表，挑宽了分不清离悬崖多远。DQN 换成一张小神经网络：输入就是位置的两个数，中间 32 个隐藏单元自己学出特征，最后一层还是第6层那个 Q = Wφ，只是 φ 换成了网络算出来的 h。网络一起学两层，会比第6层更容易乱，所以再加两样东西：经验回放，把走过的经历存起来随机抽着学；目标网络，算目标用一份隔一阵才更新的旧拷贝。</p>
+</div></header>
+
+<section class="band main"><div class="in">
+<div class="viz">
+  <div class="stage" id="stage"><div class="load" id="load">正在加载 3D 视图…</div><div class="inset" id="inset" hidden><p id="insetT"></p><svg id="insetSvg" viewBox="0 0 280 130" role="img" aria-label="每局的回报：DQN 和第6层的线性近似"></svg></div></div>
+  <div class="bar">
+    <button type="button" id="prev">← 上一步</button>
+    <button type="button" id="play" class="pri">播放讲解</button>
+    <button type="button" id="next">下一步 →</button>
+    <button type="button" id="ov">总览</button>
+    <div class="dots" id="dots"></div>
+  </div>
+  <p class="key"><i class="dot" style="background:var(--acc)"></i>智能体 · 石板上的细柱是那个位置的 max Q（用网络算出来），越短越好，旁边的箭头指向最大的 Q；石板上的 32 条线是 32 个隐藏单元各自的分界线，线的一边它才亮，绿色的是小球现在点亮的。小点是回放池里存的位置，亮点是这一批抽到的 32 条。<i style="background:var(--pos)"></i>正数 <i style="background:var(--neg)"></i>负数，越亮、越高、越厚绝对值越大；<i style="background:var(--ice)"></i>只有大小：隐藏单元的输出 h。</p>
+  <div class="ctrl">
+    <div class="rd"><div class="big"><span>这一局的回报</span><output id="rG">—</output></div><div><span>跑了几局</span><output id="rN">0</output></div><div><span>最近 50 局平均回报</span><output id="rA">—</output></div><div><span>起点的 max Q</span><output id="rQ">—</output></div></div>
+    <div>
+      <div class="seg" role="group" aria-label="经验回放" style="margin-top:0"><span>经验回放</span><button type="button" data-rp="1">开</button><button type="button" data-rp="0">关</button></div>
+      <div class="seg" role="group" aria-label="目标网络"><span>目标网络</span><button type="button" data-tg="1">开</button><button type="button" data-tg="0">关</button></div>
+      <label class="row" for="sE" style="margin-top:12px"><span class="sym">ε</span><input type="range" id="sE" min="0" max="0.5" step="0.01" value="0.1" aria-label="探索概率 ε"><output id="vE">0.10</output></label>
+      <div class="seg" role="group" aria-label="地面"><span>地面</span><button type="button" data-nz="0.2">有点滑</button><button type="button" data-nz="0">不滑</button></div>
+    </div>
+    <div>
+      <div class="btns"><button type="button" class="pri" id="bTrain">连续跑</button><button type="button" id="bStep">走一步</button><button type="button" id="bEp">走完一局</button><button type="button" id="bGreedy">不探索走一遍</button><button type="button" id="bReset">重新开始</button></div>
+      <div class="seg" role="group" aria-label="速度"><span>速度</span><button type="button" data-sp="slow">慢</button><button type="button" data-sp="fast">快</button></div>
+      <p class="status" id="status"></p>
+    </div>
+  </div>
+  <div class="code">
+    <div class="ch"><b>代码</b><span>用 PyTorch 的写法讲 DQN（页面和参考实现都是自己手写的前向、反向和 Adam，结果一样）。高亮的是这一步对应的行，注释里是最近一步的数值</span></div>
+    <pre id="code" aria-label="DQN 的 Python 代码"></pre>
+  </div>
+</div>
+<aside class="panel">
+  <div class="cnt" id="cnt">总览</div>
+  <h2 id="st">全程总览</h2>
+  <p id="sd"></p>
+  <div class="fx" id="sf"></div>
+  <div id="sb"></div>
+  <p class="fw" id="fw"></p>
+</aside>
+</div></section>
+
+<section class="band flow"><div class="in">
+<div class="cols2">
+<div>
+  <h2>三个小实验</h2>
+  <ol class="tries">
+    <li><span><b>拿掉目标网络：Q 值炸了</b>经验回放留着，目标改用现在的网络算。种子 3 的 Q 值越追越高，最后起点的 max Q 到了三百多万（这里每一步都扣分，真的 Q 只会是负的），小球每局都走满 500 步。20 次里有 5 次这样炸掉，没炸的那 15 次和 DQN 差不多。</span><button type="button" data-try="notarget">设好这个场景</button></li>
+    <li><span><b>拿掉经验回放：学不扎实</b>目标网络留着，只学刚走的那一步。20 次平均，最后 100 局 −57（DQN 是 −32），掉下悬崖的次数是 DQN 的两倍多；学完只按箭头走 20 遍，平均还要掉 5 次。</span><button type="button" data-try="noreplay">设好这个场景</button></li>
+    <li><span><b>两样都拿掉：越学越差</b>就是第 2 步那样，只学刚走的一步，目标也用现在的网络算。前期反而快（20 次平均，第 51–100 局 −61，DQN 是 −150），后来越学越差，最后 100 局 −89。在这么小的问题上它没有炸，但学不稳。</span><button type="button" data-try="naive">设好这个场景</button></li>
+  </ol>
+  <p class="note">「重新开始」每次用同一套随机数（种子 3）：选动作、地面打滑、初始权重、从回放池里抽样各一条。池里先攒够 500 步才开始学，之后每走一步学一批。学习率 0.003（Adam），γ = 1，ε = 0.1，一局最多 500 步。左上角的粗线是事先用和页面同一份算法跑好的 20 次平均（种子 1 到 20）。</p>
+</div>
+<div>
+  <h2>这些零件后面去哪了</h2>
+  <div class="parts">
+    <div><b>神经网络算 Q</b><span>换成图像输入，前面加几层卷积，就是玩 Atari 的那个 DQN；第8层起策略也用网络来算，第12层的网络是 Transformer。</span></div>
+    <div><b>反向传播 + Adam</b><span>以后每一层都这样改参数，变的只是损失函数：第8层是按回报加权的交叉熵，第11层是裁剪过的概率比。</span></div>
+    <div><b>经验回放</b><span>只有离策略的方法能这样复用旧经历。支线的离线 RL 走到头：一条新经历都不收，只用一个固定的回放池学。</span></div>
+    <div><b>目标网络</b><span>DDPG（支线）把“隔一阵照抄”换成每步只往新网络挪一点点（软更新）。</span></div>
+    <div><b>Double 和 Dueling</b><span>Double DQN 用现在的网络挑下一步、用目标网络给这一步打分，治 max 带来的高估；Dueling 把 Q 拆成 V(s) + A(s, a) 两个头。这条石板路上 Q 是往低估的方向偏的，两样都看不出差别，这里只讲思路。</span></div>
+  </div>
+</div>
+</div>
+<div class="route">
+  <h2>强化学习这条线</h2>
+  <p>按强化学习自己的脉络排，参照《强化学习快速入门与实战》和 3D 实验台：先一步决策，再一串决策；先价值方法，再策略方法，最后到大模型。每一层只多一两个零件。</p>
+  <div class="crs">
+    <h3>基础：从一步决策到一串决策</h3>
+    <a href="layer0-bandit.html"><b>第0层</b><span><i>多臂老虎机</i>：Q ← Q + α(r − Q)，ε-贪心，5 座岛。<em>第 05 讲。</em></span></a>
+    <a href="layer1-explore.html"><b>第1层</b><span><i>更聪明的探索：UCB 和汤普森采样</i>：不确定性加分、钟形信念和抽样，同一排岛，比谁的后悔值涨得慢。<em>第 05 讲 · 实验台「汤普森采样」。</em></span></a>
+    <a href="layer2-mdp.html"><b>第2层</b><span><i>一串决策：MDP 和回报</i>：状态、转移、折扣 γ，G = r₁ + γr₂ + γ²r₃ + …，回报取平均是价值 V(s)，一条石板走廊。<em>第 01 讲。</em></span></a>
+    <a href="layer3-dp.html"><b>第3层</b><span><i>知道规则就能算：动态规划</i>：贝尔曼方程、策略评估和改进、策略迭代、价值迭代，课程那张 3 × 4 网格。<em>第 01、04 讲。</em></span></a>
+    <a href="layer4-mc-td.html"><b>第4层</b><span><i>不知道规则就去试：蒙特卡洛和 TD</i>：走完倒着算回报 vs 走一步就自举，TD 误差 δ，偏差和方差，还是那张网格。<em>第 02、04 讲。</em></span></a>
+    <h3>价值线：从 Q 表到神经网络</h3>
+    <a href="layer5-q-sarsa.html"><b>第5层</b><span><i>边走边学怎么走：Q-learning 和 SARSA</i>：每格四根 Q 小柱，目标取下一格最大的 Q 还是下一步真正要做的那个，悬崖边学出两条路。<em>第 02 讲 · 实验台「Q-learning 石柱」。</em></span></a>
+    <a href="layer6-linear.html"><b>第6层</b><span><i>表存不下：线性近似</i>：地面变滑，位置是两个实数；32 个特征 φ(s)，Q(s, ·) = Wφ(s)，更新是外积 αδφᵀ，讲泛化和特征宽度。<em>第 02 讲。</em></span></a>
+    <p class="here"><b>第7层</b><span><i>DQN：让网络自己学特征</i>：两个数进、32 个 ReLU、四个 Q 出，反向传播一步改两层；经验回放、目标网络，拿掉目标网络 Q 值会炸（这一页）。<em>第 02、06 讲 · 实验台「DQN 神经网络」。</em></span></p>
+    <h3>策略线：直接学策略</h3>
+    <p class="soon"><b>第8层</b><span><i>REINFORCE</i>：softmax 策略，∇log π · G，按回报加权的交叉熵。<em>第 07 讲。</em></span></p>
+    <p class="soon"><b>第9层</b><span><i>基线、优势和 Actor-Critic</i>：A = r + γV(s′) − V(s)，GAE 的 λ。<em>第 03、08 讲。</em></span></p>
+    <p class="soon"><b>第10层</b><span><i>旧数据再用：重要性采样和 TRPO</i>：概率比 π新 / π旧，KL 信任域。<em>第 09、10 讲。</em></span></p>
+    <p class="soon"><b>第11层</b><span><i>PPO</i>：把概率比裁剪到 1 ± ε，小车立杆。<em>第 11 讲 · 实验台「PPO 裁剪曲面」。</em></span></p>
+    <h3>大模型时代</h3>
+    <p class="soon"><b>第12层</b><span><i>RLHF</i>：有监督微调 → 奖励模型 → PPO 加 KL，微调那个唐诗 Transformer。<em>第 13 讲。</em></span></p>
+    <p class="soon"><b>第13层</b><span><i>DPO 和 GRPO</i>：不要奖励模型（成对偏好），不要价值网络（组内比较）。<em>第 11、12 讲。</em></span></p>
+    <p class="soon"><b>汇总层</b><span><i>算法地图</i>：两条主线怎样一步步修上一步的毛病，加一张选型图：动作连续吗、能试错吗、奖励从哪来。<em>全课 · 算法选型速查。</em></span></p>
+    <h3>支线：现实里的难题（可以穿插着做）</h3>
+    <p class="soon"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯。<em>第 04 讲，接在第3层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>连续动作：DDPG</i>：确定性策略，沿 Q 对动作的梯度走，两关节机械臂。<em>第 15、21 讲，接在第9层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>模仿学习和逆向 RL</i>：行为克隆、DAgger、从专家示范反推奖励。<em>第 14 讲，接在第7层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只用旧数据，压住数据外动作的 Q 值。<em>第 16–18 讲，接在第7层后面。</em></span></p>
+  </div>
+</div>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="nnviz/nnviz.js"></script>
+<script src="mvworld/mvworld.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const fmt=NV.fmt,tx=NV.tx,live=NV.live,par=v=>v<0?`(${tx(v)})`:tx(v);
+const big=v=>Math.abs(v)>=1e4?Math.round(v).toLocaleString('en-US').replace(/-/,'−'):fmt(v,1);
+
+/* ---------- 滑的悬崖石板路（和第6层一样）和 DQN（和 ref/layer7.py 逐行对应，随机数用 NV.rng、NV.gauss） ---------- */
+const COLS=8,ROWS=4,TMAX=500,GAM=1,START=[.5,3.5];
+const DIRS=[[0,-1],[1,0],[0,1],[-1,0]],ARROW=['↑','→','↓','←'],AK=['\\uparrow','\\rightarrow','\\downarrow','\\leftarrow'];
+const inCliff=(x,z)=>1<x&&x<7&&z>3,inGoal=(x,z)=>x>=7&&z>3;
+function envStep(s,a,r,noise){   // 沿方向走 1，再滑一点；撞到边就在那个方向上退回原地
+  const [x,z]=s;let x2=x+DIRS[a][0]+noise*NV.gauss(r),z2=z+DIRS[a][1]+noise*NV.gauss(r);
+  if(!(0<=x2&&x2<=COLS))x2=x;if(!(0<=z2&&z2<=ROWS))z2=z;
+  if(inCliff(x2,z2))return {s2:START,r:-100,done:false,fell:true,land:[x2,z2]};
+  if(inGoal(x2,z2))return {s2:[x2,z2],r:-1,done:true,fell:false,land:[x2,z2]};
+  return {s2:[x2,z2],r:-1,done:false,fell:false,land:[x2,z2]};
+}
+const H=32,CAP=10000,BATCH=32,WARM=500,SYNC=200;
+const norm=s=>[s[0]/4-1,s[1]/2-1],unnorm=x=>[(x[0]+1)*4,(x[1]+1)*2];   // 位置缩到 [−1, 1]
+const argmax=q=>{let b=0;for(let a=1;a<4;a++)if(q[a]>q[b])b=a;return b};
+function forward(P,x){   // h = ReLU(W1 s̃ + b1)，Q = W2 h + b2
+  const [W1,b1,W2,b2]=P,h=new Array(H),q=[0,0,0,0];
+  for(let j=0;j<H;j++){const v=W1[j][0]*x[0]+W1[j][1]*x[1]+b1[j];h[j]=v>0?v:0}
+  for(let a=0;a<4;a++){let v=0;for(let j=0;j<H;j++)v+=W2[a][j]*h[j];q[a]=v+b2[a]}
+  return {h,q};
+}
+const copyP=P=>[P[0].map(r=>r.slice()),P[1].slice(),P[2].map(r=>r.slice()),P[3].slice()];
+const cfg={lr:.003,eps:.1,noise:.2,replay:true,target:true,speed:'fast',seed:3};
+const DEF={lr:.003,eps:.1,noise:.2,replay:true,target:true,seed:3};
+function newAgent(p,seed){
+  const rI=NV.rng(seed+2000),c=Math.sqrt(1/H),W1=[],W2=[];
+  for(let j=0;j<H;j++){const u=NV.gauss(rI),v=NV.gauss(rI);W1.push([u,v])}   // 方差 2 / 输入个数 = 1
+  for(let a=0;a<4;a++){const r=[];for(let j=0;j<H;j++)r.push(NV.gauss(rI)*c);W2.push(r)}
+  const P=[W1,new Array(H).fill(0),W2,[0,0,0,0]],Z=()=>[W1.map(()=>[0,0]),new Array(H).fill(0),W2.map(()=>new Array(H).fill(0)),[0,0,0,0]];
+  return {p,rA:NV.rng(seed),rE:NV.rng(seed+1000),rB:NV.rng(seed+3000),P,T:copyP(P),M:Z(),V:Z(),p1:1,p2:1,D:[],pos:0,steps:0,updates:0,ret:[],falls:[],cur:null,last:null,n:0,peak:0};
+}
+function learn(L){   // 抽一批，算目标和 δ，反向传播，Adam 走一步
+  const p=L.p,n=L.D.length,idx=[];
+  if(p.replay)for(let k=0;k<BATCH;k++)idx.push(Math.floor(L.rB()*n));else idx.push(L.pos>0?L.pos-1:CAP-1);   // 不回放：只学刚走的那一步
+  const B=idx.length,TP=p.target?L.T:L.P,P=L.P;
+  const gW1=P[0].map(()=>[0,0]),gb1=new Array(H).fill(0),gW2=P[2].map(()=>new Array(H).fill(0)),gb2=[0,0,0,0],ys=[],ds=[];let s0=null;
+  for(const i of idx){
+    const [x,a,r,x2,done]=L.D[i],ft=forward(TP,x2),y=r+(done?0:GAM*Math.max(...ft.q)),f=forward(P,x),d=y-f.q[a];
+    ys.push(y);ds.push(d);if(!s0)s0={x,a,r,x2,done,y,d,h:f.h,q:f.q,hT:ft.h,qT:ft.q};
+    const g=-d/B;   // ½(q − y)² 对 q[a] 的导数，再除以批大小
+    for(let j=0;j<H;j++)gW2[a][j]+=g*f.h[j];
+    gb2[a]+=g;
+    for(let j=0;j<H;j++)if(f.h[j]>0){const gh=g*P[2][a][j];gW1[j][0]+=gh*x[0];gW1[j][1]+=gh*x[1];gb1[j]+=gh}
+  }
+  L.updates++;L.p1*=.9;L.p2*=.999;const c1=1-L.p1,c2=1-L.p2,lr=p.lr;
+  const adam=(pa,m,v,g,k)=>{m[k]=.9*m[k]+.1*g;v[k]=.999*v[k]+.001*g*g;pa[k]-=lr*(m[k]/c1)/(Math.sqrt(v[k]/c2)+1e-8)};
+  for(let j=0;j<H;j++)for(let k=0;k<2;k++)adam(P[0][j],L.M[0][j],L.V[0][j],gW1[j][k],k);
+  for(let j=0;j<H;j++)adam(P[1],L.M[1],L.V[1],gb1[j],j);
+  for(let a=0;a<4;a++)for(let j=0;j<H;j++)adam(P[2][a],L.M[2][a],L.V[2][a],gW2[a][j],j);
+  for(let a=0;a<4;a++)adam(P[3],L.M[3],L.V[3],gb2[a],a);
+  return {idx,ys,ds,s0};
+}
+function stepAgent(L){   // 走一步、存进回放池、（攒够了就）学一批；返回这一步的记录
+  if(!L.cur)L.cur={s:START,G:0,falls:0,t:0};
+  const c=L.cur,p=L.p,s=c.s,x=norm(s),f=forward(L.P,x);
+  const a=L.rA()<p.eps?Math.floor(L.rA()*4):argmax(f.q);
+  const e=envStep(s,a,L.rE,p.noise),tr=[x,a,e.r,norm(e.s2),e.done];
+  if(L.D.length<CAP)L.D.push(tr);else L.D[L.pos]=tr;
+  L.pos=(L.pos+1)%CAP;L.steps++;
+  let batch=null,synced=false;
+  if(L.steps>=WARM){batch=learn(L);if(p.target&&L.steps%SYNC===0){L.T=copyP(L.P);synced=true}}
+  c.G+=e.r;c.falls+=e.fell?1:0;c.t++;
+  const rec={s,x,h:f.h,q:f.q,a,s2:e.s2,land:e.land,r:e.r,fell:e.fell,done:e.done,batch,synced,t:c.t,G:c.G,falls:c.falls,steps:L.steps,end:false};
+  c.s=e.s2;
+  if(e.done||c.t>=TMAX){L.ret.push(c.G);L.falls.push(c.falls);L.n++;L.last={G:c.G,falls:c.falls,t:c.t};L.cur=null;rec.end=true}
+  const q0=Math.max(...forward(L.P,norm(START)).q);if(Math.abs(q0)>Math.abs(L.peak))L.peak=q0;
+  return rec;
+}
+function runEp(L){do stepAgent(L);while(L.cur)}   // 走完这一局（半路的就接着走完）
+const qStart=L=>Math.max(...forward(L.P,norm(START)).q);
+function greedyPath(L,seed=7,tmax=60){   // 学完以后不探索、只按最大的 Q 走一遍（地面照样滑，用自己的一条随机数）
+  const r=NV.rng(seed);let st=START,G=0,falls=0,n=0;const path=[START];
+  for(let t=0;t<tmax;t++){const e=envStep(st,argmax(forward(L.P,norm(st)).q),r,L.p.noise);G+=e.r;n++;path.push(e.land);if(e.fell){falls++;path.push(START)}st=e.s2;if(e.done)break}
+  return {G,path,n,falls,ok:inGoal(...st)};
+}
+let LN;
+function reset(){LN=newAgent(cfg,cfg.seed);GS=null}
+let GS=null,GSat=0;   // 只按箭头走 20 遍（种子 1 到 20）的统计，连续跑时隔一会儿才重算
+function greedyStats(){
+  const key=LN.steps+'|'+cfg.noise;
+  if(GS&&(GS.key===key||training&&NV.clock()-GSat<.4))return GS;
+  let G=0,F=0,ok=0;for(let k=1;k<=20;k++){const g=greedyPath(LN,k);G+=g.G;F+=g.falls;ok+=g.ok}
+  GSat=NV.clock();return GS={G:G/20,falls:F,ok,key};
+}
+reset();
+window.RL7={cfg,get L(){return LN},reset,newAgent,stepAgent,runEp,greedyPath,forward,qStart,envStep};   // 方便在控制台里做实验
+
+/* 左上角的粗线：事先用同一份算法跑好的 20 次平均（种子 1 到 20，每次 300 局）；lin 是第6层的线性近似（σ = 0.6） */
+const PRE={"dqn":[-5729.9,-915.0,-614.4,-503.4,-490.9,-476.1,-489.9,-432.7,-473.3,-488.8,-460.6,-417.4,-448.1,-447.8,-390.9,-465.2,-388.3,-423.4,-453.7,-404.6,-392.4,-391.4,-410.9,-429.2,-378.8,-376.1,-449.2,-450.5,-428.9,-384.2,-382.7,-416.8,-319.0,-437.1,-398.8,-398.9,-313.7,-333.5,-344.9,-327.2,-317.1,-314.1,-237.6,-260.9,-243.6,-233.6,-177.6,-226.7,-252.4,-211.5,-197.3,-156.6,-238.6,-156.6,-181.9,-179.5,-150.8,-144.1,-169.4,-175.8,-175.6,-151.8,-194.7,-133.7,-137.8,-189.4,-164.9,-134.4,-129.5,-110.4,-105.7,-116.0,-164.3,-151.4,-137.8,-218.2,-171.8,-213.2,-167.4,-161.8,-124.3,-154.4,-116.1,-124.3,-197.2,-152.3,-107.4,-154.8,-114.7,-131.1,-160.6,-139.7,-155.4,-125.8,-162.7,-127.0,-108.8,-94.8,-99.2,-85.0,-98.2,-123.2,-79.5,-84.4,-83.5,-97.4,-76.2,-109.3,-79.7,-102.4,-65.2,-76.4,-83.7,-79.8,-80.8,-56.5,-93.2,-63.5,-86.2,-53.9,-82.6,-107.8,-67.7,-70.0,-91.5,-61.8,-89.3,-84.8,-66.5,-123.2,-111.9,-71.0,-70.5,-87.4,-49.9,-34.1,-86.2,-42.5,-70.0,-73.8,-68.5,-58.5,-47.2,-64.5,-31.6,-30.9,-52.5,-57.5,-62.6,-58.1,-43.0,-28.7,-51.2,-26.1,-25.7,-16.2,-44.7,-39.8,-50.5,-48.6,-30.9,-49.9,-42.2,-42.3,-43.0,-38.2,-40.4,-19.1,-34.1,-36.4,-28.0,-36.0,-34.7,-26.8,-24.6,-28.4,-36.3,-44.8,-31.1,-66.8,-47.0,-36.4,-23.6,-41.4,-38.6,-45.2,-46.8,-31.4,-44.1,-40.1,-37.5,-39.4,-17.9,-21.4,-30.0,-26.6,-40.4,-30.6,-51.3,-27.4,-28.8,-50.7,-59.0,-39.0,-44.2,-34.5,-23.9,-16.6,-30.0,-27.8,-44.9,-24.9,-28.8,-61.0,-45.2,-30.7,-21.6,-20.7,-56.4,-33.0,-55.5,-28.9,-29.3,-41.1,-23.1,-31.9,-34.5,-32.5,-16.1,-31.4,-44.5,-25.4,-30.4,-28.1,-41.0,-22.9,-28.4,-43.6,-42.1,-36.7,-31.8,-50.4,-31.3,-28.8,-16.4,-47.9,-55.9,-42.8,-24.7,-55.4,-23.3,-49.6,-29.7,-37.9,-22.9,-52.5,-22.4,-31.2,-24.6,-27.6,-23.6,-29.9,-35.6,-24.1,-21.9,-19.8,-34.3,-23.9,-25.4,-20.6,-20.6,-33.0,-30.8,-15.9,-28.7,-26.3,-27.6,-37.0,-44.5,-45.1,-27.2,-33.3,-36.8,-29.9,-28.2,-22.2,-38.4,-35.1,-16.1,-23.1,-20.9,-30.6,-41.6,-25.2,-24.4,-24.9,-23.8,-25.5,-31.8,-39.3],"notarget":[-5729.9,-1505.2,-420.1,-283.6,-386.9,-313.6,-329.8,-273.6,-273.1,-371.9,-368.4,-457.6,-461.1,-395.6,-466.1,-362.1,-314.9,-292.8,-306.6,-293.4,-375.8,-324.9,-214.4,-200.7,-237.7,-199.9,-187.9,-178.7,-204.3,-194.2,-180.4,-206.2,-165.9,-172.4,-175.3,-198.3,-153.1,-168.1,-137.2,-159.3,-155.9,-171.4,-146.1,-165.4,-150.3,-150.6,-200.2,-201.9,-168.2,-157.5,-168.9,-209.8,-167.6,-139.6,-179.4,-150.7,-155.9,-161.3,-150.1,-146.2,-191.3,-160.4,-156.5,-158.7,-196.8,-152.8,-203.5,-161.2,-141.8,-159.7,-144.8,-192.9,-151.7,-170.4,-167.9,-154.2,-162.9,-146.4,-144.3,-135.8,-164.1,-148.2,-141.7,-148.5,-140.2,-131.7,-139.2,-142.7,-147.1,-130.0,-149.2,-179.8,-158.2,-180.4,-158.3,-167.1,-175.8,-160.8,-149.4,-150.9,-164.3,-151.4,-155.1,-174.6,-148.0,-162.1,-150.8,-155.1,-178.6,-176.2,-149.3,-156.2,-145.3,-155.2,-151.0,-152.3,-158.7,-160.4,-159.6,-180.9,-157.7,-155.5,-155.4,-153.8,-156.2,-150.8,-154.7,-185.7,-147.7,-153.7,-144.5,-153.9,-150.0,-147.9,-154.1,-160.2,-154.2,-158.2,-163.1,-161.6,-153.2,-148.8,-177.0,-152.6,-159.2,-166.2,-170.4,-164.5,-169.2,-156.7,-147.2,-147.9,-146.6,-161.1,-151.8,-164.5,-160.6,-144.3,-162.4,-144.5,-144.9,-160.4,-134.2,-162.2,-149.7,-144.8,-151.6,-155.0,-152.2,-154.2,-171.9,-142.4,-154.2,-146.9,-146.9,-152.6,-154.3,-173.8,-148.7,-143.7,-157.9,-149.3,-143.0,-168.4,-156.6,-160.3,-152.3,-153.2,-157.5,-153.8,-151.6,-153.6,-152.9,-150.1,-155.9,-146.9,-150.1,-145.9,-159.6,-147.9,-158.2,-150.2,-144.3,-153.5,-144.9,-157.3,-141.3,-143.4,-147.8,-141.9,-140.3,-143.1,-148.6,-157.9,-147.9,-148.9,-161.2,-155.2,-150.9,-147.6,-156.5,-138.4,-146.5,-156.4,-142.8,-144.4,-154.8,-151.2,-153.8,-148.5,-149.4,-160.2,-160.8,-154.2,-160.3,-146.0,-145.1,-141.2,-152.0,-142.9,-141.9,-159.3,-148.6,-153.3,-141.4,-146.2,-158.3,-164.8,-161.6,-147.8,-156.7,-144.4,-158.2,-157.9,-142.6,-162.8,-155.1,-147.5,-142.1,-139.0,-153.7,-148.2,-147.7,-141.4,-143.6,-145.2,-138.3,-147.3,-138.8,-153.9,-156.1,-149.8,-152.3,-163.4,-144.4,-143.9,-144.9,-141.2,-158.8,-146.2,-156.4,-143.1,-154.8,-152.9,-150.4,-145.3,-142.2,-159.3,-170.8,-156.9,-149.5,-145.0,-153.3,-168.4,-144.3,-152.2,-148.2,-166.4,-152.1,-150.2],"noreplay":[-5729.9,-1841.7,-1153.0,-810.2,-836.8,-753.5,-641.5,-550.8,-504.1,-607.8,-529.3,-518.6,-508.6,-517.5,-456.9,-465.0,-517.9,-503.7,-424.8,-511.0,-486.7,-536.7,-486.0,-506.3,-497.4,-473.4,-444.8,-464.0,-493.0,-467.8,-408.0,-477.6,-427.2,-455.2,-425.3,-456.5,-401.2,-466.4,-454.6,-458.6,-396.9,-430.1,-436.1,-413.6,-462.7,-402.1,-426.6,-411.1,-366.6,-465.2,-355.9,-317.2,-377.9,-344.9,-339.9,-305.8,-392.1,-327.4,-359.4,-347.8,-295.8,-334.5,-318.6,-328.6,-374.7,-413.4,-346.6,-318.6,-324.7,-276.2,-250.4,-302.2,-252.2,-263.0,-251.8,-244.2,-239.8,-245.6,-289.6,-266.6,-218.9,-233.1,-258.6,-270.6,-306.4,-237.8,-184.1,-235.2,-203.9,-230.1,-201.6,-264.5,-252.8,-166.2,-143.9,-184.7,-228.7,-147.8,-206.0,-140.3,-218.1,-205.3,-182.7,-185.0,-171.7,-198.4,-159.2,-213.4,-213.9,-188.5,-162.3,-174.4,-151.3,-160.9,-148.4,-218.9,-151.7,-179.2,-164.1,-159.4,-231.9,-218.8,-168.9,-135.8,-193.8,-191.8,-184.0,-152.4,-183.6,-151.2,-193.8,-143.3,-170.4,-143.2,-196.9,-167.9,-180.4,-142.3,-179.1,-133.3,-150.1,-155.3,-187.4,-147.0,-176.2,-175.2,-153.0,-137.8,-166.6,-148.7,-148.7,-193.9,-119.0,-115.5,-140.8,-139.9,-104.5,-146.3,-133.7,-107.7,-117.0,-104.8,-139.7,-116.9,-128.9,-104.0,-118.3,-78.6,-130.4,-110.7,-95.8,-84.9,-164.3,-148.8,-127.4,-87.2,-113.7,-148.1,-91.8,-59.9,-120.1,-87.5,-78.5,-70.5,-105.5,-61.0,-65.0,-63.2,-112.0,-96.5,-85.5,-77.0,-121.8,-41.6,-91.6,-61.5,-28.2,-61.9,-82.0,-66.0,-65.7,-49.1,-77.0,-66.6,-46.9,-106.0,-59.2,-87.0,-44.5,-51.1,-69.3,-30.5,-61.1,-51.3,-67.8,-52.2,-55.7,-64.2,-70.7,-84.8,-49.8,-32.8,-57.8,-51.0,-44.5,-94.9,-76.0,-52.4,-33.0,-38.4,-43.2,-38.2,-38.6,-69.2,-85.1,-47.8,-72.9,-34.1,-28.5,-73.2,-50.9,-53.9,-55.6,-58.5,-61.7,-61.1,-28.2,-59.2,-70.7,-36.5,-30.9,-35.4,-81.0,-37.8,-64.5,-64.3,-56.4,-74.2,-49.1,-81.1,-34.0,-61.6,-80.9,-55.4,-61.1,-59.0,-61.3,-106.2,-35.8,-28.6,-84.0,-69.0,-54.9,-45.4,-74.2,-34.3,-23.8,-49.1,-96.0,-54.0,-62.2,-85.1,-68.5,-53.0,-77.8,-41.3,-53.3,-50.8,-51.0,-52.6,-45.5,-36.3,-69.5,-46.2,-50.1,-70.0,-25.2,-33.1,-60.8,-66.8],"naive":[-5729.9,-3194.8,-1504.2,-1124.3,-741.5,-1036.3,-539.5,-598.9,-351.8,-355.9,-473.3,-344.6,-568.4,-272.7,-413.4,-392.9,-410.1,-452.3,-326.4,-514.0,-470.2,-246.2,-362.4,-348.4,-234.4,-224.7,-228.2,-151.3,-145.2,-88.8,-102.9,-202.5,-180.2,-99.5,-170.2,-79.3,-72.5,-175.6,-123.2,-90.8,-88.3,-77.0,-139.8,-93.5,-91.0,-65.3,-85.5,-85.3,-102.0,-75.8,-44.6,-50.5,-23.2,-33.2,-76.9,-53.4,-58.5,-43.9,-61.4,-71.1,-66.8,-63.2,-81.8,-64.7,-54.1,-71.3,-81.7,-58.9,-75.3,-77.8,-56.0,-52.9,-88.8,-44.5,-43.2,-65.8,-74.0,-56.9,-69.2,-81.7,-59.5,-28.1,-79.0,-27.9,-81.5,-33.6,-64.5,-60.2,-38.8,-42.7,-70.2,-62.0,-60.8,-67.2,-73.5,-87.2,-65.5,-74.8,-58.5,-50.6,-46.6,-60.3,-41.0,-54.5,-40.4,-70.5,-79.7,-27.9,-51.5,-86.0,-46.8,-74.5,-63.2,-80.5,-92.5,-33.0,-48.0,-53.0,-91.0,-87.0,-56.8,-48.1,-78.8,-72.8,-83.0,-56.0,-66.6,-74.3,-101.3,-99.0,-91.3,-117.8,-57.3,-151.1,-168.3,-124.5,-85.0,-106.5,-123.8,-105.8,-46.5,-86.0,-81.0,-48.1,-49.9,-47.9,-103.3,-70.5,-39.0,-52.6,-80.8,-79.7,-32.5,-59.1,-68.9,-42.6,-42.4,-60.9,-50.8,-51.9,-61.0,-72.8,-61.8,-46.1,-41.4,-52.7,-52.4,-50.8,-51.0,-46.5,-60.2,-46.2,-34.0,-64.0,-36.8,-68.5,-62.6,-66.0,-64.5,-109.0,-112.2,-89.9,-75.4,-92.3,-125.5,-94.9,-99.0,-54.5,-85.5,-130.3,-79.5,-50.8,-78.0,-89.0,-90.7,-99.5,-46.2,-77.7,-66.7,-105.5,-149.7,-42.9,-83.2,-72.8,-117.4,-110.9,-119.2,-83.5,-66.5,-151.8,-152.7,-123.4,-119.8,-56.8,-131.8,-99.8,-114.0,-115.2,-55.9,-101.0,-155.3,-90.2,-125.1,-115.9,-55.8,-121.8,-124.4,-126.6,-186.5,-197.3,-105.8,-164.8,-135.2,-47.5,-61.8,-117.2,-59.9,-63.2,-89.5,-50.5,-104.8,-58.5,-48.5,-47.6,-80.2,-56.8,-23.0,-45.0,-72.0,-44.0,-93.5,-66.4,-72.5,-66.5,-98.2,-34.4,-89.5,-87.5,-75.2,-62.6,-34.5,-50.5,-61.6,-145.4,-94.2,-98.3,-111.7,-38.2,-110.0,-123.8,-146.9,-174.4,-155.2,-140.9,-122.8,-61.9,-84.6,-97.6,-92.7,-109.5,-99.2,-134.1,-56.1,-74.8,-33.1,-87.4,-45.1,-65.5,-48.7,-64.3,-80.6,-51.1,-51.4,-44.3,-57.2,-62.0,-44.2,-53.1,-43.6,-15.4],"lin":[-649.0,-265.4,-216.9,-277.6,-243.3,-228.2,-164.5,-281.2,-195.8,-150.6,-224.4,-220.5,-246.1,-212.4,-137.4,-88.5,-139.3,-93.7,-111.6,-131.4,-52.4,-87.8,-112.4,-81.7,-37.0,-86.7,-44.1,-108.7,-34.2,-24.0,-58.0,-45.8,-92.9,-89.7,-54.5,-26.3,-27.9,-80.5,-60.4,-52.4,-69.9,-67.0,-35.6,-44.6,-70.4,-35.5,-38.9,-81.5,-66.3,-38.6,-76.2,-50.4,-39.8,-33.9,-63.8,-51.1,-35.0,-26.6,-29.4,-22.6,-49.4,-16.6,-21.1,-25.4,-38.4,-14.8,-20.1,-21.2,-77.7,-41.0,-47.4,-52.0,-45.0,-22.5,-18.6,-25.4,-25.6,-18.0,-41.6,-28.4,-29.9,-22.9,-22.6,-36.8,-26.6,-49.1,-16.6,-46.6,-29.8,-20.1,-26.6,-26.6,-36.8,-54.2,-69.0,-22.1,-84.5,-43.1,-35.6,-21.9,-34.0,-28.9,-15.7,-34.5,-50.8,-44.5,-26.2,-21.1,-30.6,-23.0,-40.5,-32.0,-38.6,-61.7,-36.1,-55.1,-45.3,-32.2,-17.4,-37.6,-30.1,-27.4,-41.0,-14.8,-59.6,-37.9,-28.5,-26.4,-29.4,-23.1,-16.9,-20.4,-47.2,-29.9,-50.9,-21.9,-40.2,-34.0,-24.8,-39.2,-17.1,-25.9,-52.5,-16.2,-25.2,-26.1,-45.1,-81.6,-65.0,-30.3,-60.5,-21.8,-28.1,-42.5,-20.1,-21.6,-21.4,-22.6,-21.3,-22.3,-20.7,-26.3,-31.8,-22.9,-41.1,-37.8,-41.8,-16.6,-27.6,-16.9,-36.8,-20.6,-23.0,-20.9,-21.9,-33.5,-19.9,-22.1,-26.8,-16.7,-29.9,-15.7,-15.7,-16.1,-15.2,-30.4,-20.6,-20.9,-14.9,-27.8,-32.1,-32.2,-20.0,-30.1,-24.3,-29.5,-25.5,-75.2,-47.5,-75.5,-35.8,-49.7,-36.7,-31.2,-34.0,-36.1,-24.2,-28.2,-26.9,-30.4,-17.9,-27.4,-33.6,-21.4,-27.0,-23.1,-18.1,-27.1,-19.8,-38.5,-26.6,-21.9,-22.3,-20.2,-27.6,-22.5,-22.8,-27.1,-25.8,-15.4,-41.4,-22.5,-14.0,-26.2,-24.1,-20.9,-15.0,-22.4,-21.9,-32.9,-30.7,-29.9,-27.5,-49.5,-46.2,-49.6,-24.7,-31.5,-22.8,-21.4,-23.2,-29.6,-32.9,-28.8,-52.0,-42.4,-48.9,-35.6,-31.1,-26.4,-40.7,-52.1,-65.8,-75.0,-24.6,-33.1,-46.5,-59.5,-50.4,-82.2,-59.8,-35.0,-30.2,-32.1,-21.9,-27.7,-20.1,-24.7,-21.4,-15.0,-23.4,-15.7,-28.9,-21.2,-16.9,-29.4,-26.4,-21.1,-20.2,-19.9,-26.8,-22.1,-26.7,-22.7,-16.2,-22.2,-29.2,-30.5,-32.0,-32.6],"steps":{"dqn":27566,"notarget":46431,"noreplay":43388,"naive":14661,"lin":9201}};
+const modeKey=()=>cfg.noise!==.2||cfg.eps!==.1||cfg.lr!==.003?null:cfg.replay&&cfg.target?'dqn':cfg.replay?'notarget':cfg.target?'noreplay':'naive';
+const MODE_NAME={dqn:'DQN',notarget:'没有目标网络',noreplay:'没有经验回放',naive:'两样都没有'};
+
+/* ---------- 步骤 ---------- */
+let cur=0,S=null,training=false,runTo=Infinity,timers=[],playing=false,quiet=false,lastRec=null,view=null,walk=null,pendEnd=false,walkSeed=7,animP=null;   // animP：动画里这一步开始前的参数
+const P={},E={},LK={},AL={};
+const NETA=['in','h','Q','lnA1','lnA2','lnEA'],NETB=['inT','hT','QT','lnB1','lnB2','lnEB','yB','dB','lnTy','lnQd','lnYd'];
+const CALC=[...NETA,...NETB,'buf','batch'];
+const GROUPS=['env','F','pol','lines',...CALC,'paths'];
+const STEPS=[
+{t:'全程总览',all:1,code:[],prefill:300,
+ d:'Q 不再用人挑的特征算，换成一张小网络：位置的两个数进去，32 个隐藏单元，四个 Q 出来。每走一步，从回放池里随机抽 32 条经历，用目标网络算目标，δ² 当损失，反向传播一步改两层。石板上的 32 条线是网络自己学出来的特征。跑 300 局，学到的路和第6层差不多，前期要多走不少步。',
+ f:()=>['h = \\mathrm{ReLU}(W_1 \\tilde s + b_1)','Q(s,\\cdot) = W_2 h + b_2','y = r + \\gamma \\max_{a\'} Q_{\\theta^-}(s\',a\')','L = \\tfrac12\\,\\big(y - Q_\\theta(s,a)\\big)^2'],
+ fw:'2013 年 DeepMind 就是用这套办法（输入换成游戏画面）让一张网络学会玩几十个 Atari 游戏。'},
+{t:'网络代替手挑的特征',show:['env','in','h','Q','lnA1','lnA2','lnEA','F','pol','lines'],fo:['env','in','h','Q'],code:[0,7],demo:1,step:5,
+ d:'第6层的 φ(s) 是 32 个固定的鼓包。现在输入就是位置的两个数，缩到 −1 到 1；隐藏层 32 个单元，每个算 w·s̃ + b，大于 0 才亮（ReLU），在石板上就是一条分界线，线的一边亮。最后一层和第6层一样：Q = W₂h + b₂，只是 h 由网络自己算。现在权重是随机的、b 都是 0，32 条线全都穿过石板正中心，箭头也乱指；池里攒够 500 步才开始学。',
+ f:()=>{const x=view||lastRec,s=x?x.s:(LN.cur?LN.cur.s:START),f=x?{h:x.h,q:x.q}:forward(LN.P,norm(s)),on=f.h.filter(v=>v>0).length;return ['\\tilde s = (x/4 - 1,\\ z/2 - 1)','h = \\mathrm{ReLU}(W_1 \\tilde s + b_1),\\quad Q = W_2 h + b_2',`\\text{亮着的隐藏单元：}${live(on,0)} / 32`]},
+ fw:'ReLU 网络算出来的 Q 是一块一块的平面拼起来的：32 条线把石板切成很多块，每块里 Q 是一个斜面。'},
+{t:'一步改两层：反向传播',show:['inT','hT','QT','lnB1','lnB2','lnEB','yB','dB','lnTy','lnQd','lnYd'],fo:['env','in','h','Q','inT','hT','QT','yB','dB'],code:[13,14,15,16],prefSteps:2000,step:3,mode:'naive',
+ d:'先不加回放和目标网络，像第6层一样只学刚走的那一步：用同一张网络在 s′ 上算出四个 Q（下面那排），目标 y = r + max Q(s′, ·)，δ = y − Q(s, a)。损失 ½δ² 往回传：最后一层的改动是 δ 乘 h，和第6层的 δφ 一样；再往前，δ 乘上 W₂ 那一列，只传给亮着的隐藏单元，改它们的 W₁ 和 b₁。网络连特征一起改。实际每步的大小由 Adam 来调。',
+ f:()=>{const x=lastRec&&lastRec.batch?lastRec.batch.s0:null;return ['\\delta = y - Q(s,a),\\quad L = \\tfrac12 \\delta^2','\\partial L/\\partial W_2[a] = -\\delta\\, h','\\partial L/\\partial h_j = -\\delta\\, W_2[a,j]\\ \\ (h_j > 0)',x?`\\delta = ${tx(x.y,2)} - ${par(x.q[x.a])} = ${live(x.d,2)}`:'\\text{池里攒够 500 步才开始学}']},
+ fw:'这就是神经网络课里的反向传播：损失对每个参数求导，一层一层往回乘。第8层起换个损失，改法不变。'},
+{t:'经验回放：存起来，随机抽着学',show:['buf','batch'],fo:['env','in','h','Q','inT','hT','QT','yB','dB'],code:[2,10,12],prefSteps:2000,step:3,mode:'notarget',
+ d:'只学刚走的那一步有两个毛病：连着几步的位置差不多，网络一会儿被这一片拉着走，一会儿被那一片拉着走；每条经历学一次就扔了。经验回放把每一步都存进池里（最多 10000 条，石板上的小点），每次随机抽 32 条一起学（亮点），δ 取平均。Q-learning 是离策略的（第5层），旧经历照样能学。右边两张 4 × 8 是这一批的 32 个目标和 32 个 δ，网络那两排画的是其中第 1 条。',
+ f:()=>{const b=lastRec&&lastRec.batch;return ['L = \\frac{1}{32} \\sum_{k=1}^{32} \\tfrac12\\,\\delta_k^2',`\\text{池里 ${LN.D.length} 条}${b&&b.idx.length>1?`，\\text{这一批 } |\\delta| \\text{ 平均 } ${tx(b.ds.reduce((s,v)=>s+Math.abs(v),0)/b.ds.length,2)}`:''}`]},
+ fw:'回放池是离线 RL（支线）的起点：要是一条新经历都不收，只靠池里的旧数据，会怎样？'},
+{t:'目标网络：别追自己的影子',fo:['env','in','h','Q','inT','hT','QT','yB','dB'],code:[1,13,17],prefSteps:2000,step:3,mode:'dqn',
+ d:'目标 y 里也有 Q。网络一改，目标跟着变，像追自己的影子；在这条路上，再加上从池里抽旧经历，Q 值会越追越远（第一个小实验）。目标网络是网络的一份旧拷贝 θ⁻，下面那排就是它：只用来算目标，平时不动，每 200 步才照抄一次现在的网络。目标在 200 步里是定的，学起来就稳了。',
+ f:()=>{const k=SYNC-LN.steps%SYNC;return ['y = r + \\gamma \\max_{a\'} Q_{\\theta^-}(s\',a\')',`\\theta^- \\leftarrow \\theta\\ \\ \\text{每 200 步一次，还有 } ${live(k,0)} \\text{ 步}`]},
+ fw:'第6层“往后看”里说的追影子，在这里真的会炸。支线的 DDPG 把照抄换成每步往新网络挪一点点。'},
+{t:'跑 300 局：和第6层比',show:['paths'],hide:[...CALC,'lines'],fo:['env'],code:[4],run:300,inset:1,
+ d:'从头跑 300 局。左上角细线是这一次，粗线是 20 次平均，紫线是第6层手挑特征的线性近似（σ = 0.6）。学到最后两边差不多，学完只按箭头走也都很少掉下去；可 DQN 前期慢得多：网络从随机权重开始，要先攒 500 步，前几十局常常走满 500 步。网络省掉的是挑特征的人工，代价是要更多经历。',
+ f:()=>{const m=PRE&&PRE.dqn,l=PRE&&PRE.lin,a=v=>v.slice(-100).reduce((x,y)=>x+y,0)/100,e=v=>v.slice(0,50).reduce((x,y)=>x+y,0)/50;
+   return [`\\text{这一次：${LN.n} 局，${LN.steps} 步}`,m?`\\text{20 次平均，前 50 局：} ${tx(e(m),0)} \\text{ 对线性 } ${tx(e(l),0)}`:'',m?`\\text{最后 100 局：} ${tx(a(m),1)} \\text{ 对线性 } ${tx(a(l),1)}`:'']},
+ fw:'这里的输入只有两个数，手挑特征不难；输入是一张游戏画面时，没人挑得出来，DQN 的长处才显出来。'},
+{t:'网络学出来的特征',hide:[...CALC,'paths'],fo:['env'],code:[0],prefill:300,
+ d:'学完以后再看石板上的线：开始时 32 条全都穿过石板正中心，现在横穿石板中间的线里，有一半上下落在悬崖上面那一排（z 在 2 到 3 之间，只占石板的四分之一），把“离悬崖多远”切得比别处细；别处的线稀，Q 是大片平缓的斜面。第6层是人把 32 个鼓包平均撒在石板上，这里是网络自己决定把特征花在哪。',
+ f:()=>{const W1=LN.P[0],b1=LN.P[1];let near=0,all=0;for(let j=0;j<H;j++){const z=lineZ(W1[j],b1[j]);if(z!==null){all++;if(z>2&&z<3)near++}}return ['\\text{分界线：}\\ W_1[j] \\cdot \\tilde s + b_1[j] = 0',`\\text{横穿石板中间的线：}${live(all,0)} \\text{ 条}`,`\\text{其中在悬崖上面那一排：}${live(near,0)} \\text{ 条}`]},
+ fw:'图像输入时，第一层学到的是边缘和色块，后面几层把它们拼成更大的东西：一层一层的特征，都是网络自己学的。'}
+];
+const introOf=gid=>STEPS.findIndex(st=>(st.show||[]).includes(gid));
+const onAt=(gid,i)=>!(STEPS[i].hide||[]).includes(gid)&&(!!STEPS[i].all||(introOf(gid)>0&&introOf(gid)<=i));
+function lineZ(w,b){   // 第 j 条分界线在 x = 4（石板中间）时的 z；横着走的线才算
+  if(Math.abs(w[1])<1e-9)return null;const sz=-(w[0]*0+b)/w[1],z=(sz+1)*2;return z>=0&&z<=4?z:null;
+}
+
+/* ---------- 代码面板 ---------- */
+function codeLines(){
+  const x=lastRec,b=x&&x.batch,nm=s=>`(${fmt(s[0],2)}, ${fmt(s[1],2)})`;
+  return [
+    ['net = MLP([2, 32, 4])','# s̃ → 32 个 ReLU → 4 个 Q'],
+    ['target = copy.deepcopy(net)',cfg.target?'# 目标网络 θ⁻':'# （现在关着：目标用 net 算）',1],
+    ['buffer = deque(maxlen=10000)',cfg.replay?`# 回放池 → ${LN.D.length} 条`:'# （现在关着：只学刚走的那一步）',1],
+    ['opt = Adam(net.parameters(), lr=0.003)'],
+    ['for episode in range(300):',`# → 第 ${LN.n} 局，共 ${LN.steps} 步`,1],
+    ['    s, done = START, False'],
+    ['    while not done:'],
+    ['        q = net(norm(s))',x?`# → ${x.q.map(v=>fmt(v,1)).join(', ')}`:'',!!x],
+    ['        a = randint(4) if rand() < eps else argmax(q)'],
+    ['        s2, r, done = env.step(s, a)',x?`# → ${nm(x.s)} ${ARROW[x.a]} ${x.fell?'掉下去':nm(x.s2)}`:'',!!x],
+    ['        buffer.append((norm(s), a, r, norm(s2), done))'],
+    ['        if len(buffer) >= 500:'],
+    ['            X, A, R, X2, D = sample(buffer, 32)',cfg.replay?'# 随机抽 32 条':'# 关着：只用刚走的这一条',1],
+    ['            y = R + gamma * target(X2).max(1) * (1 - D)',b?`# 第 1 条 → ${fmt(b.s0.y,2)}`:'',!!b],
+    ['            delta = y - net(X)[range(len(X)), A]',b?`# → ${fmt(b.s0.d,2)}`:'',!!b],
+    ['            loss = (0.5 * delta ** 2).mean()',b?`# → ${fmt(b.ds.reduce((s,v)=>s+.5*v*v,0)/b.ds.length,2)}`:'',!!b],
+    ['            opt.zero_grad(); loss.backward(); opt.step()','# 反向传播，两层一起改'],
+    ['            if steps % 200 == 0: target.load_state_dict(net.state_dict())','',0],
+    ['        s = s2']
+  ];
+}
+
+/* ---------- 面板和读数 ---------- */
+let lastPanel=0;
+function panel(){
+  lastPanel=NV.clock();const s=STEPS[cur];
+  $('#cnt').textContent=cur?`第 ${cur} 步 / 共 ${STEPS.length-1} 步`:'总览';
+  $('#st').textContent=s.t;$('#sd').textContent=s.d;
+  NV.formulas($('#sf'),s.f());$('#sb').innerHTML='';
+  $('#fw').innerHTML='<b>往后看：</b>';$('#fw').append(s.fw);
+  NV.code($('#code'),codeLines(),s.code,{maxCol:52});
+}
+function pathDesc(g){
+  if(!g.ok)return `还走不到终点（走了 ${g.n} 步${g.falls?`，掉下去 ${g.falls} 次`:''}）`;
+  const near=g.path.filter(p=>p[0]>1&&p[0]<7&&!inCliff(...p)).map(p=>3-p[1]);
+  return `${g.n} 步`+(near.length?`，离悬崖最近 ${fmt(Math.min(...near),2)}`:'')+(g.falls?`，掉下去 ${g.falls} 次`:'');
+}
+function ui(force){
+  const L=LN,c=view||L.cur||L.last,n=L.n-(pendEnd?1:0),A=L.ret.slice(Math.max(0,n-50),n),a50=A.length?A.reduce((x,y)=>x+y,0)/A.length:null,q0=qStart(L);
+  $('#rG').textContent=c?fmt(c.G,0):'—';$('#rN').textContent=n;$('#rA').textContent=a50===null?'—':fmt(a50,1);$('#rQ').textContent=big(q0);
+  $('#bTrain').textContent=training?'暂停':'连续跑';
+  const mk=modeKey();
+  let st=`<b>${cfg.replay&&cfg.target?'DQN':`DQN（${cfg.replay?'':'没有经验回放'}${!cfg.replay&&!cfg.target?'，':''}${cfg.target?'':'没有目标网络'}）`}：跑了 ${n} 局、${L.steps} 步${a50===null?'':`，最近 50 局平均回报 ${fmt(a50,1)}`}。</b>`;
+  if(Math.abs(q0)>1000)st+=` 起点的 max Q 已经是 ${big(q0)}，可这里每一步都扣分，真的 Q 只会是负的：Q 值炸了。`;
+  const gs=greedyStats();st+=` 现在只按箭头走 20 遍${cfg.noise?'（地面照样滑）':''}：平均回报 ${fmt(gs.G,1)}，掉下去 ${gs.falls} 次${gs.ok<20?`，${20-gs.ok} 遍没走到终点`:''}。`;
+  if(walk)st+=` 刚才不探索走了一遍：回报 ${fmt(walk.G,0)}${walk.falls?`，掉下去 ${walk.falls} 次`:''}。`;
+  if(L.steps<WARM)st+=` 池里还没攒够 500 步，网络还没开始学。`;
+  $('#status').innerHTML=st;
+  if(force||!training||NV.clock()-lastPanel>.2)panel();
+}
+
+/* ---------- 左上角：每局的回报（20 局滑动平均） ---------- */
+const MC='#00F2A9',TC='#A78BFA';
+function drawInset(){
+  const on=!!S&&(STEPS[cur].inset||training);$('#inset').hidden=!on;if(!on)return;
+  const W=280,H2=130,X0=32,X1=262,Y0=H2-16,Y1=10,N=Math.max(300,LN.ret.length),lo=-600,Y=v=>(Y0-(Math.max(lo,Math.min(0,v))-lo)/(-lo)*(Y0-Y1)).toFixed(1),X=t=>(X0+t/(N-1)*(X1-X0)).toFixed(1);
+  const sm=(a,k=20)=>{const o=[];let s=0;for(let i=0;i<a.length;i++){s+=a[i];if(i>=k)s-=a[i-k];o.push(s/Math.min(i+1,k))}return o};
+  const line=(a,col,w)=>{if(!a||a.length<2)return '';const st=Math.max(1,Math.ceil(a.length/240)),o=[];for(let t=0;t<a.length;t+=st)o.push(X(t)+','+Y(a[t]));o.push(X(a.length-1)+','+Y(a[a.length-1]));return `<polyline points="${o.join(' ')}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linejoin="round"${w<2?' stroke-opacity=".75"':''}/>`};
+  let h=`<line x1="${X0}" x2="${X1}" y1="${Y(0)}" y2="${Y(0)}" stroke="#334155"/>`;
+  [0,-200,-400,-600].forEach(v=>h+=`<text x="${X0-4}" y="${+Y(v)+3}" text-anchor="end" fill="#64748B">${v}</text>`);
+  const mk=modeKey(),me=PRE&&mk?PRE[mk]:null,li=PRE?PRE.lin:null;
+  h+=line(li&&sm(li),TC,2.4)+line(me&&sm(me),MC,2.4)+line(sm(LN.ret),MC,1);
+  h+=`<text x="${X0}" y="${H2-2}" fill="#64748B">第 1 局</text><text x="${X1}" y="${H2-2}" text-anchor="end" fill="#64748B">第 ${N} 局</text>`;
+  $('#insetSvg').innerHTML=h;
+  $('#insetT').innerHTML=`每局的回报：<b style="color:${MC}">${mk?MODE_NAME[mk]:'现在的设置'}</b> <b style="color:${TC}">第6层线性 σ = 0.6</b>（20 局平均；粗线是 20 次的平均${me?'':'，现在的设置没有事先跑'}）`;
+}
+
+/* ---------- 3D ---------- */
+/* ---------- 会变的连线：端点跟着这一局、这一格变（样子和 NV.links 一样） ---------- */
+// n 条线的位置；set([{a, b, w, dim}]) 重新连，没用上的线不画；颜色看 w 的正负，亮度看 |w| / 最大值
+function dynLinks(S,group,n,seed){
+  if(!S._lnm)S._lnm=new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.42,blending:THREE.AdditiveBlending,depthWrite:false});
+  const SEG=14,pos=new Float32Array(n*SEG*6),col=new Float32Array(n*SEG*6),rr=NV.rng(seed||11),off=[...Array(n)].map(()=>[(rr()-.5)*.6,.15+(rr()-.5)*.5]);
+  const ge=new THREE.BufferGeometry();ge.setAttribute('position',new THREE.BufferAttribute(pos,3));ge.setAttribute('color',new THREE.BufferAttribute(col,3));
+  const ls=new THREE.LineSegments(ge,S._lnm);ls.frustumCulled=false;S.add(group,ls);
+  const D={items:[]},cq=new THREE.Vector3(),tc=new THREE.Color(),m=new THREE.Vector3();
+  D.set=items=>{
+    D.items=items.slice(0,n);const mx=Math.max(1e-9,...D.items.map(t=>Math.abs(t.w)));
+    for(let i=0;i<n;i++){const t=D.items[i],base=i*SEG*2;
+      if(!t){col.fill(0,base*3,(base+SEG*2)*3);continue}
+      m.copy(t.a).add(t.b).multiplyScalar(.5);m.y+=off[i][0];m.z+=off[i][1];
+      for(let s=0;s<SEG;s++)for(let e=0;e<2;e++){const u=(s+e)/SEG,k=1-u;cq.copy(t.a).multiplyScalar(k*k).addScaledVector(m,2*k*u).addScaledVector(t.b,u*u);pos.set([cq.x,cq.y,cq.z],(base+s*2+e)*3)}
+      tc.copy(NV.flowColor(t.w,'fwd')).multiplyScalar((.18+.82*Math.pow(Math.min(1,Math.abs(t.w)/mx),.8))*(t.dim?.06:1));
+      for(let v=0;v<SEG*2;v++)col.set([tc.r,tc.g,tc.b],(base+v)*3);
+    }
+    ge.attributes.position.needsUpdate=true;ge.attributes.color.needsUpdate=true;return D;
+  };
+  D.spark=(delay=0,per=2)=>{D.items.forEach(t=>{if(t.dim)return;for(let k=0;k<per;k++)S.spark(t.a,t.b,{delay:delay+Math.random()*.55,color:NV.flowColor(t.w,'fwd')})})};
+  return D;
+}
+const XI=-12.2,XH=-8.8,XQ=-5.4,XB=-2.4,YA=6.9,YB=4.5,HC=.3,VS=50;
+const DR=8,DC=16,DP=[];for(let r=0;r<DR;r++)for(let c=0;c<DC;c++)DP.push([c/2+.25,r/2+.25]);
+const DPX=DP.map(norm),dSkip=(x,z)=>inCliff(x,z)||inGoal(x,z);
+function build(){
+  S=NV.stage($('#stage'),{floor:-2.4});
+  MV.view(S,'raised');
+  const holes=[[3,1],[3,2],[3,3],[3,4],[3,5],[3,6]];
+  const G=E.G=MV.grid(S,{group:'env',rows:ROWS,cols:COLS,cell:1,x:-7.6,y:0,z:0,holes});
+  holes.forEach(([r,c],k)=>MV.pit(S,{group:'env',at:G.pos(r,c),delay:.3+k*.03}));
+  MV.gate(S,{group:'env',at:G.pos(3,7),size:.8,delay:.35});
+  S.label('<b>终点</b>',G.pos(3,7,1.15).toArray(),{group:'env',cls:'end'});
+  S.label('<b>悬崖 −100</b>',G.pos(3,3.5,.45).toArray(),{group:'env',cls:'bad'});
+  S.label('起点',G.pos(3,0).add(new THREE.Vector3(0,-.3,.75)).toArray(),{group:'env',cls:'sm',minPPU:22});
+  E.agent=MV.agent(S,{group:'env',at:wpos(START)});
+  S.label('<b>滑的悬崖石板路</b><span> 位置是两个实数</span>',[-7.6,2.45,0],{group:'env',title:true});
+  S.box('env',{x:-7.6,y:.6,w:9.4,h:4.4});
+  const DG={rows:DR,cols:DC,cell:.5,pos:(r,c,dy=0)=>G.pos(r/2-.25,c/2-.25,dy),blocked:()=>false,hole:()=>false};
+  const sk=(r,c)=>dSkip(c/2+.25,r/2+.25);
+  E.F=MV.field(S,{group:'F',grid:DG,scale:VS,maxH:.85,size:.24,skip:sk});
+  E.pol=MV.policy(S,{group:'pol',grid:DG});
+  // 32 条分界线：每个隐藏单元 W1[j]·s̃ + b1[j] = 0
+  const lg=new THREE.BufferGeometry();lg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(H*6),3));lg.setAttribute('color',new THREE.BufferAttribute(new Float32Array(H*6),3));
+  E.lines=new THREE.LineSegments(lg,new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.95}));E.lines.frustumCulled=false;S.add('lines',E.lines);
+  // 回放池里的位置（最近 400 条）和这一批抽到的 32 条
+  const dg=new THREE.CylinderGeometry(1,1,.02,10);
+  E.buf=new THREE.InstancedMesh(dg,new THREE.MeshBasicMaterial({color:0x7DD3FC,transparent:true,opacity:.35}),400);E.buf.count=0;E.buf.frustumCulled=false;S.add('buf',E.buf);
+  E.bat=new THREE.InstancedMesh(dg,new THREE.MeshBasicMaterial({color:0xffffff}),BATCH);E.bat.count=0;E.bat.frustumCulled=false;S.add('batch',E.bat);
+  E.trail=[];E.ti=0;const tg2=new THREE.CylinderGeometry(.07,.07,.02,14),tm=new THREE.MeshBasicMaterial({color:0x00F2A9,transparent:true,opacity:.55});
+  for(let k=0;k<60;k++){const ms=new THREE.Mesh(tg2,tm);ms.userData.nvManual=true;ms.visible=false;ms.userData.used=false;S.add('env',ms);E.trail.push(ms)}
+  S.onFrame(()=>{const g=S.groups.env,on=!!g&&g.vis&&cur===1;E.trail.forEach(ms=>ms.visible=on&&ms.userData.used)});
+  // 网络：上面一排是现在的网络 θ，下面一排是算目标用的网络
+  P.in=NV.wall(S,{id:'in',x:XI,y:YA,rows:2,cols:1,cell:.5,scale:1,label:'s̃',sub:'位置的两个数'});
+  P.h=NV.wall(S,{id:'h',x:XH,y:YA,rows:4,cols:8,cell:HC,kind:'mag',scale:6,depth:[.04,.4],label:'h',sub:'32 个隐藏单元'});
+  P.Q=NV.wall(S,{id:'Q',x:XQ,y:YA,rows:4,cols:1,cell:.38,scale:VS,label:'Q(s, ·)',sub:'现在的网络 θ'});
+  P.inT=NV.wall(S,{id:'inT',x:XI,y:YB,rows:2,cols:1,cell:.5,scale:1,label:'s̃′'});
+  P.hT=NV.wall(S,{id:'hT',x:XH,y:YB,rows:4,cols:8,cell:HC,kind:'mag',scale:6,depth:[.04,.4],label:'h′'});
+  P.QT=NV.wall(S,{id:'QT',x:XQ,y:YB,rows:4,cols:1,cell:.38,scale:VS,label:'Q(s′, ·)',sub:'目标网络 θ⁻'});
+  P.yB=NV.wall(S,{id:'yB',x:XB,y:YA,rows:4,cols:8,cell:HC,scale:VS,depth:[.04,.4],label:'y',sub:'这一批的目标'});
+  P.dB=NV.wall(S,{id:'dB',x:XB,y:YB,rows:4,cols:8,cell:HC,scale:10,depth:[.04,.4],label:'δ = y − Q(s, a)',sub:'这一批的误差'});
+  AL.Q=[0,1,2,3].map(a=>S.label(ARROW[a],[XQ+.36,P.Q.py(a),0],{group:'Q',cls:'act',minPPU:22}));
+  AL.QT=[0,1,2,3].map(a=>S.label(ARROW[a],[XQ+.36,P.QT.py(a),0],{group:'QT',cls:'act',minPPU:22}));
+  LK.A1=dynLinks(S,'lnA1',64,31);LK.A2=dynLinks(S,'lnA2',128,33);LK.EA=dynLinks(S,'lnEA',2,37);
+  LK.B1=dynLinks(S,'lnB1',64,41);LK.B2=dynLinks(S,'lnB2',128,43);LK.EB=dynLinks(S,'lnEB',2,47);
+  LK.Ty=dynLinks(S,'lnTy',1,53);LK.Qd=dynLinks(S,'lnQd',1,59);LK.Yd=dynLinks(S,'lnYd',1,61);
+  buildPaths();
+  MV.stars(S);
+  S.refit=()=>fitFor(cur);
+  S.hover(e=>{
+    const ms=[];['in','h','Q','inT','hT','QT','yB','dB'].forEach(g=>{if(S.visible(g))ms.push(P[g].mesh)});if(S.visible('env'))ms.push(...G.meshes);if(S.visible('F'))ms.push(...E.F.meshes);
+    const hit=S.pick(e,ms);if(!hit)return null;const Wl=hit.object.userData.wall,x=view||lastRec,k=hit.instanceId;
+    if(!Wl){const mv=hit.object.userData.mv;if(!mv)return null;const p=mv.type==='pillar'?DP[mv.r*DC+mv.c]:[mv.c+.5,mv.r+.5];if(dSkip(...p))return {html:inGoal(...p)?'终点：走进来这一局结束':'悬崖：掉下去 −100，回到起点'};
+      const q=forward(LN.P,norm(p)).q;return {html:`(${fmt(p[0],2)}, ${fmt(p[1],2)})：${q.map((v,a)=>ARROW[a]+' '+fmt(v,1)).join('　')}`}}
+    const id=Wl.id,b=x&&x.batch&&x.batch.s0;
+    if(id==='h'||id==='hT'){const hv=id==='h'?(x?x.h:null):(b?b.hT:null);return {html:`隐藏单元 ${k}：W₁ = (${fmt(LN.P[0][k][0],2)}, ${fmt(LN.P[0][k][1],2)})，b₁ = ${fmt(LN.P[1][k],2)}${hv?`，h = ${fmt(hv[k],2)}`:''}`}}
+    if(!x)return {html:'先走一步'};
+    if(id==='in')return {html:`s̃ = (${fmt(x.x[0],2)}, ${fmt(x.x[1],2)})`};
+    if(id==='Q')return {html:`Q(s, ${ARROW[k]}) = ${fmt(x.q[k],2)}${k===x.a?'：这一步选的方向':''}`};
+    if(!b)return {html:'池里还没攒够 500 步'};
+    if(id==='inT')return {html:`s̃′ = (${fmt(b.x2[0],2)}, ${fmt(b.x2[1],2)})`};
+    if(id==='QT')return {html:b.done?'这一条走进了终点，没有下一步':`Q(s′, ${ARROW[k]}) = ${fmt(b.qT[k],2)}`};
+    const bb=x.batch;if(k>=bb.ys.length)return {html:'不回放时一批只有 1 条'};
+    if(id==='yB')return {html:`第 ${k+1} 条的目标 y = ${fmt(bb.ys[k],2)}`};
+    return {html:`第 ${k+1} 条的 δ = ${fmt(bb.ds[k],2)}`};
+  });
+  refresh();
+}
+function wpos(p,dy=0){return E.G.pos(p[1]-.5,p[0]-.5,dy)}
+const hPos=(Wl,j,z)=>Wl.pos(Math.floor(j/8),j%8,z);
+const PN=70;
+function buildPaths(){
+  const geo=new THREE.BoxGeometry(1,1,1),mat=new THREE.MeshBasicMaterial({color:0x00F2A9});E.path=[];
+  for(let k=0;k<PN;k++){const ms=new THREE.Mesh(geo,mat);ms.userData.nvManual=true;ms.userData.used=false;S.add('paths',ms);E.path.push(ms)}
+  S.onFrame(()=>{const g=S.groups.paths,on=!!g&&g.vis&&NV.clock()>=g.at;E.path.forEach(ms=>ms.visible=on&&ms.userData.used)});
+}
+function showPath(){
+  const g=greedyPath(LN);let k=0;
+  for(let i=0;i+1<g.path.length&&k<PN;i++){const a=g.path[i],b=g.path[i+1];if(inCliff(...a)||inCliff(...b))continue;
+    const pa=wpos(a,.05),pb=wpos(b,.05),len=pa.distanceTo(pb);if(len<.01)continue;const ms=E.path[k++];
+    ms.position.copy(pa).add(pb).multiplyScalar(.5);ms.scale.set(len,.04,.07);ms.rotation.y=-Math.atan2(pb.z-pa.z,pb.x-pa.x);ms.userData.used=true}
+  for(;k<PN;k++)E.path[k].userData.used=false;
+}
+function showQ(Pm,ball){   // 石板上的 max Q 和箭头；32 条分界线（ball：小球在哪，用来标出它点亮的单元）
+  const V=[],Pa=[];
+  DPX.forEach((x,k)=>{const q=forward(Pm,x).q;V.push(Math.max(...q));Pa.push(dSkip(...DP[k])?null:argmax(q))});
+  const g=v=>[...Array(DR).keys()].map(r=>v.slice(r*DC,r*DC+DC));
+  E.F.set(g(V));E.pol.set(g(Pa));
+  showLines(Pm,forward(Pm,norm(ball||(LN.cur?LN.cur.s:START))).h);
+}
+function showLines(Pm,ball){
+  const pos=E.lines.geometry.attributes.position,col=E.lines.geometry.attributes.color,W1=Pm[0],b1=Pm[1],W2=Pm[2];
+  const imp=[...Array(H).keys()].map(j=>Math.hypot(W2[0][j],W2[1][j],W2[2][j],W2[3][j])),mx=Math.max(1e-9,...imp);
+  for(let j=0;j<H;j++){
+    const [w0,w1]=W1[j],b=b1[j],pts=[];   // 在 [−1, 1]² 里找和四条边的交点
+    if(Math.abs(w1)>1e-12)for(const sx of [-1,1]){const sz=-(w0*sx+b)/w1;if(sz>=-1&&sz<=1)pts.push([sx,sz])}
+    if(Math.abs(w0)>1e-12)for(const sz of [-1,1]){const sx=-(w1*sz+b)/w0;if(sx>=-1&&sx<=1)pts.push([sx,sz])}
+    const a=pts[0],c=pts.find(p=>Math.abs(p[0]-pts[0][0])+Math.abs(p[1]-pts[0][1])>1e-6);
+    if(!a||!c){pos.array.fill(0,j*6,j*6+6);col.array.fill(0,j*6,j*6+6);continue}
+    const A=wpos(unnorm(a),.04),C=wpos(unnorm(c),.04);pos.array.set([A.x,A.y,A.z,C.x,C.y,C.z],j*6);
+    const t=.25+.75*imp[j]/mx,on=ball[j]>0,rgb=on?[0,.95*t,.66*t]:[.45*t,.55*t,.7*t];col.array.set([...rgb,...rgb],j*6);
+  }
+  pos.needsUpdate=true;col.needsUpdate=true;
+}
+const M4=new THREE.Matrix4();
+function showBuf(L,b){
+  const n=Math.min(400,L.D.length);E.buf.count=n;
+  for(let k=0;k<n;k++){const i=(L.pos-1-k+CAP)%CAP,p=wpos(unnorm(L.D[i][0]),.025);M4.makeScale(.045,1,.045).setPosition(p);E.buf.setMatrixAt(k,M4)}
+  E.buf.instanceMatrix.needsUpdate=true;
+  const idx=b&&cfg.replay?b.idx:[];E.bat.count=idx.length;
+  idx.forEach((i,k)=>{const p=wpos(unnorm(L.D[i][0]),.035);M4.makeScale(k===0?.12:.075,1,k===0?.12:.075).setPosition(p);E.bat.setMatrixAt(k,M4)});
+  E.bat.instanceMatrix.needsUpdate=true;
+}
+const g48=v=>[...Array(4).keys()].map(r=>v.slice(r*8,r*8+8));
+const pad32=v=>{const o=new Array(32).fill(0);v.forEach((u,i)=>{if(i<32)o[i]=u});return o};
+function netLinks(LA,L1,inW,hW,qW,Pm,x,h,group){   // 输入 → 隐藏层 → 四个 Q 的连线，只画亮着的隐藏单元
+  const W1=Pm[0],W2=Pm[2],a1=[],a2=[];
+  for(let j=0;j<H;j++){if(h[j]<=0)continue;for(let k=0;k<2;k++)a1.push({a:inW.pos(k,0),b:hPos(hW,j),w:W1[j][k]*x[k]||.001});for(let a=0;a<4;a++)a2.push({a:hPos(hW,j),b:qW.pos(a,0),w:W2[a][j]*h[j]||.001})}
+  LA.set(a1);L1.set(a2);
+}
+/* 把一步画到墙上：stage 1 现在的位置往前算；2 这一批第 1 条（上面现在的网络，下面算目标的网络）；3 目标和 δ */
+function showStep(x,stage){
+  const L=LN,s=x?x.s:(L.cur?L.cur.s:START),xs=x?x.x:norm(s),f=x?{h:x.h,q:x.q}:forward(L.P,xs);
+  const b=x&&stage>=2&&x.batch?x.batch:null,s0=b?b.s0:null;
+  const X=s0?s0.x:xs,Hh=s0?s0.h:f.h,Qq=s0?s0.q:f.q,Pm=animP||L.P;
+  P.in.set([[X[0]],[X[1]]]);P.h.set(g48(Hh));P.Q.set(Qq.map(v=>[v]));
+  AL.Q.forEach((Lb,a)=>Lb.el.classList.toggle('on',s0?a===s0.a:!!x&&a===x.a));
+  netLinks(LK.A1,LK.A2,P.in,P.h,P.Q,Pm,X,Hh);
+  LK.EA.set([0,1].map(k=>({a:wpos(s0?unnorm(s0.x):s,.3),b:P.in.pos(k,0),w:X[k]||.001})));
+  P.Q.title&&(P.Q.title.el.innerHTML=s0?'<b>Q(s, ·)</b><span> 这一批第 1 条</span>':'<b>Q(s, ·)</b><span> 现在的网络 θ</span>');
+  if(P.QT.title)P.QT.title.el.innerHTML=cfg.target?'<b>Q(s′, ·)</b><span> 目标网络 θ⁻</span>':'<b>Q(s′, ·)</b><span> 也用现在的网络算</span>';
+  if(!s0){P.inT.set([[0],[0]]);P.hT.set(g48(new Array(32).fill(0)));P.QT.set([[0],[0],[0],[0]]);P.yB.set(g48(new Array(32).fill(0)));P.dB.set(g48(new Array(32).fill(0)));
+    ['B1','B2','EB','Ty','Qd','Yd'].forEach(k=>LK[k].set([]));AL.QT.forEach(Lb=>Lb.el.classList.remove('on'));showBuf(L,null);return}
+  P.inT.set([[s0.x2[0]],[s0.x2[1]]]);P.hT.set(g48(s0.hT));P.QT.set(s0.qT.map(v=>[v]));
+  const TP=cfg.target?L.T:L.P;netLinks(LK.B1,LK.B2,P.inT,P.hT,P.QT,TP,s0.x2,s0.hT);
+  LK.EB.set([0,1].map(k=>({a:wpos(unnorm(s0.x2),.3),b:P.inT.pos(k,0),w:s0.x2[k]||.001})));
+  const qm=argmax(s0.qT);AL.QT.forEach((Lb,a)=>Lb.el.classList.toggle('on',!s0.done&&a===qm));
+  showBuf(L,b);
+  if(stage<3){P.yB.set(g48(new Array(32).fill(0)));P.dB.set(g48(new Array(32).fill(0)));['Ty','Qd','Yd'].forEach(k=>LK[k].set([]));return}
+  P.yB.set(g48(pad32(b.ys)));P.dB.set(g48(pad32(b.ds)));
+  LK.Ty.set(s0.done?[]:[{a:P.QT.pos(qm,0),b:P.yB.pos(0,0),w:s0.qT[qm]||-.01}]);
+  LK.Qd.set([{a:P.Q.pos(s0.a,0),b:P.dB.pos(0,0),w:s0.q[s0.a]||-.01}]);LK.Yd.set([{a:P.yB.pos(0,0),b:P.dB.pos(0,0),w:s0.y||-.01}]);
+}
+function addTrail(p,clear){if(clear){E.trail.forEach(ms=>ms.userData.used=false);E.ti=0}const ms=E.trail[E.ti++%E.trail.length];ms.position.copy(wpos(p,.02));ms.userData.used=true}
+function placeAgent(){if(!E.agent.busy()&&!walk)E.agent.place(wpos(LN.cur?LN.cur.s:START))}
+function refresh(){
+  if(S){showQ(LN.P);showStep(lastRec,3);showPath();placeAgent();E.F.focus(STEPS[cur].inset||cur===6?-1:null)}
+  ui();drawInset();
+}
+function finishAnim(){if(timers.length){timers.forEach(clearTimeout);timers=[];playing=false;view=null;pendEnd=false;animP=null;if(S)E.agent.stop();refresh()}}
+const at=(f,s)=>timers.push(setTimeout(f,s*1000));
+/* 画一步：往前算、选方向 → 小球走过去 → 从池里抽一批，第 1 条在两排网络里往前算 → 目标和 δ → 反向传播 → 新的 Q。Pa 是改完以后的参数 */
+function animRec(x,Pb,Pa,t0,d){
+  const vis=g=>S.group(g).vis,C=NV.colors();
+  let t=t0;
+  at(()=>{view=x;lastRec=x;animP=Pb;showStep(x,1);showLines(Pb,x.h);ui(true)},t);
+  if(vis('h')){const T=[];x.h.forEach((v,j)=>{if(v>0)T.push(j)});T.slice(0,8).forEach(j=>S.spark(hPos(P.h,j),P.Q.pos(x.a,0),{delay:t-t0+.1*d,dur:.4*d,color:C.fwd}));t+=.5*d}
+  at(()=>{E.agent.hop(wpos(x.land,x.fell?-.25:0),{dur:.4*d});if(x.fell)E.agent.hop(wpos(START),{delay:.45*d,dur:.32*d,queue:true});if(!x.fell)addTrail(x.land,x.t===1)},t);
+  t+=.5*d+(x.fell?.4*d:0);
+  if(vis('QT')&&x.batch){
+    const s0=x.batch.s0;
+    at(()=>showStep(x,2),t);t+=.5*d;
+    if(!s0.done)S.spark(P.QT.pos(argmax(s0.qT),0),P.yB.pos(0,0),{delay:t-t0,dur:.45*d,color:NV.flowColor(Math.max(...s0.qT)||-.01,'fwd')});
+    t+=.5*d;
+    S.spark(P.Q.pos(s0.a,0),P.dB.pos(0,0),{delay:t-t0,dur:.4*d,color:NV.flowColor(s0.q[s0.a]||-.01,'fwd')});
+    S.spark(P.yB.pos(0,0),P.dB.pos(0,0),{delay:t-t0+.05,dur:.4*d,color:NV.flowColor(s0.y||-.01,'fwd')});
+    at(()=>showStep(x,3),t);t+=.5*d;
+    // 反向传播：δ → Q(s, a) → 亮着的隐藏单元 → 输入
+    S.spark(P.dB.pos(0,0),P.Q.pos(s0.a,0),{delay:t-t0,dur:.4*d,color:C.res});
+    const T=[];s0.h.forEach((v,j)=>{if(v>0)T.push(j)});
+    T.slice(0,10).forEach(j=>{S.spark(P.Q.pos(s0.a,0),hPos(P.h,j),{delay:t-t0+.4*d,dur:.4*d,color:C.res});S.spark(hPos(P.h,j),P.in.pos(j%2,0),{delay:t-t0+.8*d,dur:.4*d,color:C.res})});
+    t+=1.3*d;
+  }
+  at(()=>{if(x.end)pendEnd=false;animP=Pa;showQ(Pa,x.s2);if(x.synced&&vis('QT')){P.QT.flash();P.hT.flash()}if(vis('h'))P.h.flash();ui(true)},t);
+  return t-t0;
+}
+const snapP=Pm=>copyP(Pm);
+const perStep=()=>S.group('QT').vis?3.6:S.group('h').vis?1.05:.5;
+function walkAnimated(k,{d=1,budget=Infinity,gap=.12}={}){
+  finishAnim();walk=null;if(!S||NV.RM){if(k)for(let j=0;j<k;j++)lastRec=stepAgent(LN);else runEp(LN);refresh();ui(true);return}
+  const L=LN,recs=[],P0=snapP(L.P);
+  do{const x=stepAgent(L);recs.push([x,snapP(L.P)])}while((k?recs.length<k:L.cur)&&recs.length<TMAX);
+  const per=perStep()+gap;d=Math.max(.22,Math.min(d,budget/(recs.length*per)));
+  const fit=Math.max(1,Math.floor(budget*1.4/(per*d))),skip=Math.max(0,recs.length-fit);
+  if(skip){E.agent.place(wpos(recs[skip-1][0].s2));showQ(recs[skip-1][1],recs[skip-1][0].s2)}
+  playing=true;pendEnd=recs.slice(skip).some(([x])=>x.end);let t=0;
+  for(let j=skip;j<recs.length;j++)t+=animRec(recs[j][0],j?recs[j-1][1]:P0,recs[j][1],t,d)+gap*d;
+  at(()=>{playing=false;timers=[];view=null;animP=null;refresh();ui(true)},t+.05);
+}
+function greedyWalk(){
+  finishAnim();training=false;const g=greedyPath(LN,walkSeed);walkSeed++;walk={G:g.G,falls:g.falls};
+  if(S&&!NV.RM){const pts=g.path.slice(1).map(p=>wpos(p,inCliff(...p)?-.25:0));E.agent.place(wpos(START));const T=E.agent.path(pts,{dur:.28,gap:.04});at(()=>ui(true),T)}
+  ui(true);
+}
+function fitFor(i){
+  const s=STEPS[i];if(s.all)return S.fitAll();
+  if(!s.inset)return S.fit(s.fo);
+  S.boxes.pad={x:-13.6,y:4.4,w:.1,h:.1};const f=S.fit([...s.fo,'pad']);delete S.boxes.pad;return f;
+}
+const MODES={dqn:{replay:true,target:true},notarget:{replay:true,target:false},noreplay:{replay:false,target:true},naive:{replay:false,target:false}};
+function defaults(){if(['lr','eps','noise','replay','target','seed'].some(k=>cfg[k]!==DEF[k])){Object.assign(cfg,DEF);syncCtl()}}
+function prefillTo(n){if(LN.n<n){lastRec=null;const m={replay:cfg.replay,target:cfg.target};Object.assign(cfg,{replay:true,target:true});while(LN.n<n)runEp(LN);Object.assign(cfg,m)}}
+function prefillSteps(n){if(LN.steps<n){lastRec=null;const m={replay:cfg.replay,target:cfg.target};Object.assign(cfg,{replay:true,target:true});while(LN.steps<n)stepAgent(LN);Object.assign(cfg,m)}}
+function go(i,{anim}){
+  finishAnim();training=false;walk=null;cur=i;const s=STEPS[i];
+  if(!quiet){
+    if(s.demo||s.run){defaults();reset();lastRec=null}
+    if(s.prefSteps)prefillSteps(s.prefSteps);   // 先跑的那些步都用完整的 DQN
+    if(s.mode){Object.assign(cfg,MODES[s.mode]);syncCtl()}else if(!s.demo&&!s.run&&(!cfg.replay||!cfg.target)&&i!==0){Object.assign(cfg,MODES.dqn);syncCtl()}
+  }
+  if(S){
+    GROUPS.forEach(gid=>{
+      if(!onAt(gid,i)){S.show(gid,false);return}
+      const intro=introOf(gid);
+      S.show(gid,true,!anim?-1:s.all?.15:intro===i?(gid==='env'?.1:.6):-1);
+    });
+    S.clearSparks();
+  }
+  refresh();
+  if(!quiet){
+    if(s.demo){if(anim&&S)at(()=>walkAnimated(s.step,{d:1.2}),.9);else for(let k=0;k<s.step;k++)lastRec=stepAgent(LN)}
+    else if(s.step){if(anim&&S)at(()=>walkAnimated(s.step),.9);else for(let k=0;k<s.step;k++)lastRec=stepAgent(LN)}
+    if(s.run){if(anim&&S)training=true,runTo=s.run;else while(LN.n<s.run)runEp(LN)}
+    if(s.prefill&&LN.n<s.prefill){if(S){training=true;runTo=s.prefill}else prefillTo(s.prefill)}   // 300 局要一两秒，放到后台一点点跑
+  }
+  if(S)S.fly(fitFor(i));
+  refresh();ui(true);
+}
+
+try{if(window.THREE&&THREE.OrbitControls&&window.NV&&window.MV){build();$('#load').remove()}}catch(e){S=null;console.error(e)}
+if(!S)$('#load').textContent='3D 视图加载失败，公式、代码和读数仍可使用。';
+const ctl=NV.steps({steps:STEPS,dots:$('#dots'),prev:$('#prev'),next:$('#next'),play:$('#play'),onGo:go,dwell:14});
+ctl.start();
+$('#ov').addEventListener('click',()=>{ctl.setPlay(false);ctl.go(0)});
+
+/* ---------- 控件 ---------- */
+function syncCtl(){
+  $('#sE').value=cfg.eps;$('#vE').textContent=fmt(cfg.eps);
+  $$('[data-rp]').forEach(b=>b.classList.toggle('on',(b.dataset.rp==='1')===cfg.replay));
+  $$('[data-tg]').forEach(b=>b.classList.toggle('on',(b.dataset.tg==='1')===cfg.target));
+  $$('[data-nz]').forEach(b=>b.classList.toggle('on',+b.dataset.nz===cfg.noise));
+  $$('[data-sp]').forEach(b=>b.classList.toggle('on',b.dataset.sp===cfg.speed));
+}
+syncCtl();
+const after=()=>{refresh();ui(true)};
+$$('[data-rp]').forEach(b=>b.addEventListener('click',()=>{cfg.replay=b.dataset.rp==='1';syncCtl();after()}));
+$$('[data-tg]').forEach(b=>b.addEventListener('click',()=>{cfg.target=b.dataset.tg==='1';syncCtl();after()}));
+$('#sE').addEventListener('input',e=>{cfg.eps=+e.target.value;syncCtl();after()});
+$$('[data-nz]').forEach(b=>b.addEventListener('click',()=>{cfg.noise=+b.dataset.nz;syncCtl();after()}));
+$$('[data-sp]').forEach(b=>b.addEventListener('click',()=>{cfg.speed=b.dataset.sp;syncCtl()}));
+$('#bStep').addEventListener('click',()=>{training=false;walkAnimated(1)});
+$('#bEp').addEventListener('click',()=>{training=false;walkAnimated(0,{budget:20})});
+$('#bGreedy').addEventListener('click',()=>{greedyWalk();after()});
+$('#bReset').addEventListener('click',()=>{finishAnim();training=false;walk=null;lastRec=null;reset();after()});
+$('#bTrain').addEventListener('click',()=>{finishAnim();training=!training;runTo=Infinity;walk=null;after()});
+const SCN={notarget:{mode:'notarget'},noreplay:{mode:'noreplay'},naive:{mode:'naive'}};
+$$('[data-try]').forEach(b=>b.addEventListener('click',()=>{
+  const sc=SCN[b.dataset.try];finishAnim();ctl.setPlay(false);
+  Object.assign(cfg,DEF,MODES[sc.mode],{speed:'fast'});reset();lastRec=null;walk=null;syncCtl();
+  quiet=true;ctl.go(5,false);quiet=false;
+  training=true;runTo=300;
+  after();
+  $('#stage').scrollIntoView({behavior:NV.RM?'auto':'smooth',block:'center'});
+}));
+
+/* ---------- 连续跑：每帧最多算 12 毫秒 ---------- */
+(function tick(){
+  requestAnimationFrame(tick);
+  if(!training)return;
+  if(cfg.speed==='slow'){if(!playing&&!timers.length)walkAnimated(0,{budget:20})}
+  else{
+    const t0=performance.now();let n=0;
+    while(performance.now()-t0<12&&LN.n<runTo){stepAgent(LN);n++}
+    if(n){lastRec=null;refresh()}
+  }
+  if(LN.n>=runTo){training=false;after()}
+})();
+}
+</script>
+</body>
+</html>

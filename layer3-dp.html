@@ -120,7 +120,7 @@
     <h3>策略线：直接学策略</h3>
     <a href="layer8-reinforce.html"><b>第8层</b><span><i>直接学概率：REINFORCE</i>：同样的 32 个特征，输出过 softmax 变成四个方向的概率；走完一局倒着算回报 G，∇log π · G 推一把，就是按回报加权的交叉熵；一局估出来的坡度有多抖。<em>第 07 讲。</em></span></a>
     <a href="layer9-actor-critic.html"><b>第9层</b><span><i>请一个打分的：Actor-Critic</i>：多一行 32 个数估 V(s)，TD 误差 r + V(s′) − V(s) 就是优势，同一个优势教 Actor 和 Critic，每 32 步学一次，不用等走完；GAE 的 λ 在两头之间调，看偏差和方差。<em>第 03、08 讲。</em></span></a>
-    <p class="soon"><b>第10层</b><span><i>旧数据再用：重要性采样和 TRPO</i>：概率比 π新 / π旧，KL 信任域。<em>第 09、10 讲。</em></span></p>
+    <a href="layer10-trpo.html"><b>第10层</b><span><i>每次只许改这么多：重要性采样和 TRPO</i>：乘上概率比 π新 / π旧，同一批 128 步能反复学，可是会学过头；用 KL 量新旧走法差多远，自然梯度挑方向，步长和回退保证不超过 δ。<em>第 09、10 讲。</em></span></a>
     <p class="soon"><b>第11层</b><span><i>PPO</i>：把概率比裁剪到 1 ± ε，小车立杆。<em>第 11 讲 · 实验台「PPO 裁剪曲面」。</em></span></p>
     <h3>大模型时代</h3>
     <p class="soon"><b>第12层</b><span><i>RLHF</i>：有监督微调 → 奖励模型 → PPO 加 KL，微调那个唐诗 Transformer。<em>第 13 讲。</em></span></p>

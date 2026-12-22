@@ -18,8 +18,9 @@
 | 第7层 | [DQN：让网络自己学特征](https://wuliubao.github.io/bandit-to-rlhf/layer7-dqn.html) | 还是滑的悬崖石板路，Q 换成一张小网络（两个数进、32 个 ReLU、四个 Q 出），反向传播一步改两层；经验回放从池里随机抽 32 条一起学，目标网络每 200 步照抄一次；石板上画出 32 个隐藏单元的分界线，拿掉目标网络 Q 值会炸到几百万；max 为什么会高估，最后把查表、线性、网络三层放在一张表里比 |
 | 第8层 | [直接学概率：REINFORCE](https://wuliubao.github.io/bandit-to-rlhf/layer8-reinforce.html) | 不学 Q，直接学每个方向选多大概率。先看一条小走廊，最好的走法是 59% 往右，取最大取不出来；再回到滑的悬崖石板路，同样的 32 个特征过 softmax 变成概率，走完一整局倒着算回报 G，∇log π · G 推一把，就是按回报加权的交叉熵；和 Q-learning、DQN 比，看一局估出来的坡度有多抖 |
 | 第9层 | [请一个打分的：Actor-Critic](https://wuliubao.github.io/bandit-to-rlhf/layer9-actor-critic.html) | 第8层的 W 当 Actor 管怎么走，多一行 32 个数当 Critic 估 V(s)；基线跟着位置走，TD 误差 r + V(s′) − V(s) 就是优势，同一个优势教两个人，每 32 步学一次，不用等一局走完；拖动 GAE 的 λ 看功过往前摊多远，再看偏差和方差 |
+| 第10层 | [每次只许改这么多：重要性采样和 TRPO](https://wuliubao.github.io/bandit-to-rlhf/layer10-trpo.html) | 旧数据乘上概率比 π新 / π旧，走法变了也还能用，同一批 128 步就能反复学；先在小走廊上看离远了会估错，再在石板路上看反复学会学过头：按旧数据算一路涨，真的回报先升后降。用 KL 量新旧走法差多远，自然梯度挑最划算的方向，步长和回退保证每次不超过 δ |
 
-后面还有第10到第13层、汇总层和四条支线，从 TRPO、PPO，再到 RLHF、DPO 和 GRPO。完整路线和每层的设计在 [docs/plan.md](docs/plan.md)，排法参照极客时间《强化学习快速入门与实战》和强化学习 3D 实验台。
+后面还有第11到第13层、汇总层和四条支线，从 PPO 再到 RLHF、DPO 和 GRPO。完整路线和每层的设计在 [docs/plan.md](docs/plan.md)，排法参照极客时间《强化学习快速入门与实战》和强化学习 3D 实验台。
 
 ## 风格和组件库
 
@@ -42,7 +43,7 @@ python3 -m http.server 8000
 
 ## 参考实现
 
-`ref/` 里是每一层的 Python 参考实现。随机数和页面里的 `NV.rng`、`NV.gauss` 一模一样（mulberry32 加 Box-Muller），页面的 JS 逐行照着写，每一局的回报、步数和 Python 一样（权重这类中间数偶尔在小数第 15 位左右有差别；第8层按概率抽动作，这点差别跑久了可能被放大，见 docs/plan.md）；小实验用的种子也是用它挑的。
+`ref/` 里是每一层的 Python 参考实现。随机数和页面里的 `NV.rng`、`NV.gauss` 一模一样（mulberry32 加 Box-Muller），页面的 JS 逐行照着写，每一局的回报、步数和 Python 一样（权重这类中间数偶尔在小数第 15 位左右有差别；第8到第10层按概率抽动作，这点差别跑久了可能被放大，见 docs/plan.md）；小实验用的种子也是用它挑的。
 
 ```bash
 cd ref
@@ -59,4 +60,5 @@ python layer7.py       # 第7层：DQN、拿掉目标网络、只拿最近 32 �
 python layer7_variants.py  # 第7层：Double 和 Dueling 各跑 20 次（要十几分钟到半小时；加一个数字只跑前几个种子）
 python layer8.py       # 第8层：REINFORCE 默认设置、减去平均、整局总回报、步子太大、地面不滑各跑 20 次 × 600 局，加上小走廊的坡度（要几分钟；加一个数字只跑前几个种子）
 python layer9.py       # 第9层：Actor-Critic 默认设置、不同的 λ、走一步学一步、走完一局再学、Critic 不学或学得很慢，各跑 20 次 × 600 局，加上优势估计的偏差和方差（要几分钟；加一个数字只跑前几个种子）
+python layer10.py      # 第10层：小走廊上用旧数据估别的走法，同一批反复学 40 遍，TRPO 用不同的 δ 走一步，再把 7 种学法各跑 10 次 × 600 局（要几分钟；加一个数字只跑前几个种子）
 ```

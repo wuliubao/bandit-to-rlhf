@@ -61,7 +61,7 @@ code{font-size:14px;background:var(--band);padding:2px 6px;border-radius:6px;ove
         <a class="btn" href="https://github.com/wuliubao/bandit-to-rlhf/blob/main/docs/plan.md">教学方案</a>
       </div>
     </div>
-    <svg id="map" viewBox="0 0 400 330" role="img" aria-label="路线图：基础 5 层，接着价值线 3 层、策略线 4 层，最后大模型 2 层和汇总层，已做好的是第0到第9层"></svg>
+    <svg id="map" viewBox="0 0 400 330" role="img" aria-label="路线图：基础 5 层，接着价值线 3 层、策略线 4 层，最后大模型 2 层和汇总层，已做好的是第0到第10层"></svg>
   </div>
 </section>
 <section class="band list">
@@ -94,7 +94,7 @@ const G=[
  ['策略线：直接学策略','pol',[
   ['8','直接学概率：REINFORCE','layer8-reinforce.html','不学 Q，同样的 32 个特征过 softmax 变成四个方向的概率；走完一局倒着算回报 G，∇log π · G 推一把。最好的走法有时就是随机的。','07'],
   ['9','请一个打分的：Actor-Critic','layer9-actor-critic.html','多一行 32 个数估 V(s)，TD 误差就是优势，同一个优势教 Actor 和 Critic，每 32 步学一次，不用等走完；GAE 的 λ 调往后看多远。','03、08'],
-  ['10','旧数据再用：重要性采样和 TRPO','','概率比 π新 / π旧，KL 信任域。','09、10'],
+  ['10','每次只许改这么多：重要性采样和 TRPO','layer10-trpo.html','乘上概率比 π新 / π旧，同一批数据能反复学，可是会学过头；用 KL 量新旧走法差多远，自然梯度挑方向，每次改动不超过 δ。','09、10'],
   ['11','PPO','','把概率比裁剪到 1 ± ε，小车立杆。','11']]],
  ['大模型时代','llm',[
   ['12','RLHF','','有监督微调 → 奖励模型 → PPO 加 KL，微调那个唐诗 Transformer。','13'],

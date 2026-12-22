@@ -149,7 +149,7 @@
     <a href="layer8-reinforce.html"><b>第8层</b><span><i>直接学概率：REINFORCE</i>：同样的 32 个特征，输出过 softmax 变成四个方向的概率；走完一局倒着算回报 G，∇log π · G 推一把，就是按回报加权的交叉熵；一局估出来的坡度有多抖。<em>第 07 讲。</em></span></a>
     <a href="layer9-actor-critic.html"><b>第9层</b><span><i>请一个打分的：Actor-Critic</i>：多一行 32 个数估 V(s)，TD 误差 r + V(s′) − V(s) 就是优势，同一个优势教 Actor 和 Critic，每 32 步学一次，不用等走完；GAE 的 λ 在两头之间调，看偏差和方差。<em>第 03、08 讲。</em></span></a>
     <p class="here"><b>第10层</b><span><i>每次只许改这么多：重要性采样和 TRPO</i>：乘上概率比 π新 / π旧，同一批 128 步能反复学，可是会学过头；用 KL 量新旧走法差多远，自然梯度挑方向，步长和回退保证不超过 δ（这一页）。<em>第 09、10 讲。</em></span></p>
-    <p class="soon"><b>第11层</b><span><i>PPO</i>：把概率比裁剪到 1 ± ε，小车立杆。<em>第 11 讲 · 实验台「PPO 裁剪曲面」。</em></span></p>
+    <a href="layer11-ppo.html"><b>第11层</b><span><i>改够了就停：PPO</i>：概率比改到 1 ± ε 就不再给好处，一行裁剪换掉自然梯度和来回查，同一批放心反复学；石板路上和 TRPO 比，再换成小车立杆和两张小网络。<em>第 11 讲 · 实验台「PPO 裁剪曲面」。</em></span></a>
     <h3>大模型时代</h3>
     <p class="soon"><b>第12层</b><span><i>RLHF</i>：有监督微调 → 奖励模型 → PPO 加 KL，微调那个唐诗 Transformer。<em>第 13 讲。</em></span></p>
     <p class="soon"><b>第13层</b><span><i>DPO 和 GRPO</i>：不要奖励模型（成对偏好），不要价值网络（组内比较）。<em>第 11、12 讲。</em></span></p>
@@ -300,7 +300,7 @@ const STEPS=[
 {t:'每一步，一个概率比',show:['env','pol',...FEAT,...NETW,...RAT,'beads'],hide:['cor','cwall'],fo:['env','phi',...WG,'ra'],code:['gain'],fix:1,tw:1,kw:1,k0:0,kScan:12,
  d:'石板路上不用整局连乘：优势已经把后面的账算进来了，每一步只乘自己那一个比值。这里固定住一批 128 步（种子 3，学过 10 次以后攒下的）。第一遍比值全是 1，跟第9层一样推；W 一改，比值就跟着变：拖动 k（同一批学了几遍），好的步（蓝）概率变大，柱子长高；差的步（橙）矮下去。优势乘比值取平均，就是按旧数据算出来的好处 L。',
  f:()=>{const F=FX,q=probsOf(F.Ws[KI],F.B[T].f),x=F.B[T],r=q[x.a]/x.p[x.a];return ['L = \\frac1n \\sum_t \\dfrac{\\pi_{\\text{新}}(a_t|s_t)}{\\pi_{\\text{旧}}(a_t|s_t)}\\,A_t',`\\text{第 ${T+1} 步：}\\dfrac{${tx(q[x.a],2)}}{${tx(x.p[x.a],2)}} \\times ${par1(F.A[T])} = ${live(r*F.A[T],1)}`,`\\text{学了 ${KI} 遍：}L = ${tx(F.L0,2)} \\to ${live(F.L0+F.L[KI],2)}`]},
- fw:'第11层的 PPO 也用这个比值，只是把它裁剪到 1 ± ε，不让它跑太远。'},
+ fw:'第11层的 PPO 也用这个比值，只是跑出 1 ± ε 就不再给好处。'},
 {t:'反复学，会学过头',hide:['cor','cwall',...WALL,'beads'],fo:['env'],code:['gain'],fix:1,kw:2,kScan:40,ball:1,
  d:'乘了比值就能接着用，那同一批一直学下去行不行？看下面的图：按旧数据算，好处 L 一路往上涨；真的让小球按新走法去走，平均回报先从 −285 升到 −120 上下，十几遍以后掉头，第 40 遍是 −858，比没学之前差得多。旧数据只见过旧走法去过的地方，走法一变远，它算出来的好处就不作数了，跟走廊里 p = 0.9 是一个毛病。',
  f:()=>{const F=FX;return [`\\text{同一批学了 ${KI} 遍}`,`\\text{按旧数据算，}L\\text{ 涨了 }${live(F.L[KI],2)}`,`\\text{真的平均回报：}${live(JK[KI],0)}`]},

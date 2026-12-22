@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>强化学习 第5层 Q-learning 和 SARSA</title>
-<meta name="claude:search" content="强化学习第5层：边走边学怎么走，Q-learning 和 SARSA。悬崖边的石板路（4 行 8 列，掉下悬崖 −100 回到起点，每步 −1），每块石板上四根 Q 小柱和最优箭头；右边 nnviz 方块墙是脚下这一格的四个 Q、ε-贪心的选中概率、下一格的四个 Q、奖励、目标和 TD 误差。Q-learning 的目标取下一格最大的 Q，SARSA 用下一步真正要做的动作；两种学法学出不同的路，比较训练时每局的回报，讲同策略和离策略。">
+<meta name="claude:search" content="强化学习第5层：边走边学怎么走，Q-learning 和 SARSA。悬崖边的石板路（4 行 8 列，掉下悬崖 −100 回到起点，每步 −1），每块石板上四根 Q 小柱和最优箭头；石板路上方的 nnviz 方块墙是脚下这一格的四个 Q、ε-贪心的选中概率、下一格的四个 Q、奖励、目标和 TD 误差。Q-learning 的目标取下一格最大的 Q，SARSA 用下一步真正要做的动作；两种学法学出不同的路，比较训练时每局的回报，讲同策略和离策略。">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -95,7 +95,7 @@
   <h2>这些零件后面去哪了</h2>
   <div class="parts">
     <div><b>Q 表</b><span>第6层位置变成实数、表存不下，就用 Wφ(s) 一次算出四个 Q；第7层换成神经网络。</span></div>
-    <div><b>Q-learning 的目标 r + γ·max Q(s′, a′)</b><span>第7层 DQN 原样用它，只是 max 那一项换成目标网络来算；Double DQN 再把选动作和估值分开，治 max 带来的高估。</span></div>
+    <div><b>Q-learning 的目标 r + γ·max Q(s′, a′)</b><span>第7层 DQN 原样用它，只是 max 那一项换成目标网络来算；Double DQN 再把选动作和估值分开，治 max 带来的高估（为什么会高估，第7层第 7 步有个小算例）。</span></div>
     <div><b>离策略（off-policy）</b><span>Q-learning 学的不是自己正在走的策略，所以旧经历也能拿来学：第7层的经验回放、支线的离线 RL 都靠这一点。</span></div>
     <div><b>同策略（on-policy）</b><span>SARSA 学的就是自己正在走的策略；第8层起的策略梯度、第11层的 PPO 也是同策略，第10层用重要性采样把旧数据借来用。</span></div>
     <div><b>ε-贪心</b><span>第7层 DQN 还靠它探索；第8层起策略直接给出每个动作的概率，探索写在概率里。</span></div>
@@ -208,11 +208,11 @@ const STEPS=[
  f:()=>{const L=LN(),c=view||L.cur||L.last;return ['r = -1\\ (\\text{每步}),\\ \\ -100\\ (\\text{掉下悬崖})',c?`\\text{这一局：${c.t} 步，掉下去 ${c.falls} 次}`:'\\gamma = 1',c?`G = ${live(c.G,0)}`:'']},
  fw:'这是教材里经典的“悬崖行走”，专门用来比较 Q-learning 和 SARSA。课程第 02 讲的 Q-learning 例子是 5 × 5 网格，终点 +10、每步 −1。'},
 {t:'每格四个 Q',show:['F','pol','Qs','lnFQ'],fo:['env','Qs'],code:[2],prefill:30,
- d:'第4层每格只存一个价值 V(s)。现在箭头也要自己学，就得知道每个方向各值多少：Q(s, a) 是在 s 先往 a 走一步、之后照着走，能拿到的回报。每块石板上四根小柱就是四个方向的 Q，右边那一行是小球脚下这一格的四个 Q。这里全是负的，柱子越短越好，箭头指向最短的那根。两种学法都先跑了 30 局：悬崖上面那排往下的柱子又高又橙，往下就掉下去。',
+ d:'第4层每格只存一个价值 V(s)。现在箭头也要自己学，就得知道每个方向各值多少：Q(s, a) 是在 s 先往 a 走一步、之后照着走，能拿到的回报。每块石板上四根小柱就是四个方向的 Q，左上角那一行方块是小球脚下这一格的四个 Q。这里全是负的，柱子越短越好，箭头指向最短的那根。两种学法都先跑了 30 局：悬崖上面那排往下的柱子又高又橙，往下就掉下去。',
  f:()=>{const L=LN(),s=view?view.s:L.cur?L.cur.s:START,q=view?view.qs:L.Q[s];return ['V(s) = \\max_a Q(s,a),\\quad \\pi(s) = \\arg\\max_a Q(s,a)',`\\text{${nm(s)} 的四个 Q（上右下左）：}`,`(${q.map(v=>live(v,1)).join(',\\ ')})`]},
- fw:'第3层的 Q(s, a) 是用 P 算出来的，这里是走出来的；第6层格子多到存不下时，就用一组权重一次算出四个 Q。'},
+ fw:'第3层的 Q(s, a) 是用 P 算出来的，这里是走出来的；第6层位置变成两个实数、表存不下时，就用一组权重一次算出四个 Q。'},
 {t:'ε-贪心：边走边试',show:['pi'],fo:['env','Qs','pi'],code:[3,4,5,6],step:3,prefill:30,
- d:'只按箭头走，没走过的方向永远不知道好坏（第4层从左下角出发，有一格一次都没去过）。所以照第0层的办法：大部分时候走箭头，ε 的概率四个方向随便挑一个。中间那一行是每个方向被选中的概率，下面亮起来的箭头是这一步真正选的方向。',
+ d:'只按箭头走，没走过的方向永远不知道好坏（第4层从左下角出发，有一格一次都没去过）。所以照第0层的办法：大部分时候走箭头，ε 的概率四个方向随便挑一个。左上角第二行是每个方向被选中的概率，第一行下面亮起来的箭头是这一步真正选的方向。',
  f:()=>{const L=LN(),q=view?view.qs:L.Q[L.cur?L.cur.s:START],p=piQ(q);return ['\\pi(a \\mid s) = \\tfrac{\\varepsilon}{4} + (1 - \\varepsilon)\\,[\\,a = \\arg\\max_{a\'} Q(s,a\')\\,]',`\\varepsilon = ${live(cfg.eps)}:\\ \\ \\pi = (${p.map(v=>live(v,3)).join(',\\ ')})`]},
  fw:'第7层 DQN 还靠 ε-贪心探索；第8层起策略直接给出每个动作的概率，探索写在概率里。'},
 {t:'Q-learning：目标取下一格最大的 Q',show:['Qn','rw','tg','dl','lnFN','lnNT','lnRT','lnQD','lnTD','lnDF'],fo:['env','Qs','pi','Qn','rw','dl'],code:[12,13,14,15],method:'q',step:3,prefill:30,
@@ -220,7 +220,7 @@ const STEPS=[
  f:()=>{const x=lastRec&&lastRec.L==='q'?lastRec:null;return ['\\delta = r + \\gamma \\max_{a\'} Q(s\',a\') - Q(s,a)',x?`\\delta = ${tx(x.r)} + ${par(x.done?0:Math.max(...x.qs2))} - ${par(x.qOld)} = ${live(x.d,2)}`:'\\ldots',x?`Q(s,a) \\leftarrow ${tx(x.qOld,2)} + ${tx(cfg.alpha)} \\times ${par(x.d)} = ${live(x.qNew,2)}`:'']},
  fw:'这个目标就是第3层价值迭代那一行，只是把“按 P 取平均”换成了真走一步的样本。'},
 {t:'SARSA：用下一步真正要做的动作',fo:['env','Qs','pi','Qn','rw','dl'],code:[16,17,18,19],method:'s',step:3,prefill:30,
- d:'SARSA 先用 ε-贪心把下一步的动作 a′ 选好，目标里用的就是 Q(s′, a′)，不是最大的那个。下一步要是乱走，目标就把乱走的后果也算进去。所以 SARSA 学的是“我自己这样边试边走”值多少，Q-learning 学的是“以后都走最好的”值多少。右边下一格那一行的箭头里，紫色是最大的那个，绿色是 SARSA 真正要走的 a′，两个一样时只亮绿色。',
+ d:'SARSA 先用 ε-贪心把下一步的动作 a′ 选好，目标里用的就是 Q(s′, a′)，不是最大的那个。下一步要是乱走，目标就把乱走的后果也算进去。所以 SARSA 学的是“我自己这样边试边走”值多少，Q-learning 学的是“以后都走最好的”值多少。上面正中“下一格”那一行的箭头里，紫色是最大的那个，绿色是 SARSA 真正要走的 a′，两个一样时只亮绿色。',
  f:()=>{const x=lastRec&&lastRec.L==='s'?lastRec:null;return ['\\delta = r + \\gamma\\, Q(s\',a\') - Q(s,a)',...(x?(x.done?['\\text{走进终点，没有下一步}',`\\delta = ${tx(x.r)} - ${par(x.qOld)} = ${live(x.d,2)}`]:[`a' = ${AK[x.a2]}\\ \\ (\\text{最大的是 } ${AK[argmax(x.qs2)]})`,`\\delta = ${tx(x.r)} + ${par(x.qs2[x.a2])} - ${par(x.qOld)} = ${live(x.d,2)}`]):['\\ldots'])]},
  fw:'两种学法只差这一项：一个看“最好的下一步”，一个看“真正的下一步”。'},
 {t:'学出来的路不一样',show:['paths'],hide:CALC,fo:['env'],code:[7],run:500,inset:1,

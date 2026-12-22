@@ -6,7 +6,9 @@
 - 经验回放：每走一步把 (s, a, r, s′, 是否结束) 存进一个能装 10000 条的回放池，每次从池里随机抽 32 条一起学；
 - 目标网络：算目标 r + γ max Q(s′, ·) 用的是网络的一份旧拷贝 θ⁻，每 200 步才照抄一次。
 损失是 ½(Q(s, a) − y)² 在 32 条上的平均，反向传播求梯度，用 Adam 调步长（学习率 0.003）。
-所有加法、乘法的顺序都和页面里的 JS 一样，所以两边算出的数逐位相同（ReLU 只用到比较，Adam 只用到开方）。
+所有加法、乘法的顺序都和页面里的 JS 一样，所以两边每一局的回报、步数完全相同（四种开关各 20 个种子都逐局比过）；
+权重和 Q 只在小数第 15 位左右有差别，来自高斯随机数里的对数和余弦。
+max_bias 是页面第 7 步的小算例：四个方向真值都是 0，为什么取最大会高估，一份挑、另一份打分为什么就不会。
 随机数（和页面里的 NV.rng、NV.gauss 一样）：选动作一条（种子 seed），地面打滑一条（seed + 1000），
 初始权重一条（seed + 2000），从回放池里抽样一条（seed + 3000）。"""
 import math
@@ -73,7 +75,12 @@ class DQN:
     def learn(s):
         """抽一批，算目标和 δ，反向传播，Adam 走一步；返回这一批的下标、目标和 δ"""
         n = len(s.D)
-        idx = [int(s.rB() * n) for _ in range(BATCH)] if s.replay else [s.pos - 1 if s.pos > 0 else CAP - 1]   # 不回放：只学刚走的那一步
+        if s.replay == 'recent':                                   # 也学 32 条，但不随机，只拿最近的 32 条
+            idx = [(s.pos - 1 - k) % CAP for k in range(BATCH)]
+        elif s.replay:
+            idx = [int(s.rB() * n) for _ in range(BATCH)]
+        else:                                                      # 不回放：只学刚走的那一步
+            idx = [(s.pos - 1) % CAP]
         B = len(idx)
         TP = s.T if s.target else s.P
         gW1 = [[0.0, 0.0] for _ in range(H)]
@@ -164,10 +171,23 @@ class DQN:
         return G, falls
 
 
+def max_bias(n=5, reps=2000, seed=1):
+    """四个方向的真值都是 0，每个方向试 n 次，每次的回报带标准差 1 的噪声，取平均当估计。
+    返回 reps 次里：同一份估计取最大的平均，和“一份挑、另一份打分”的平均"""
+    r, m, d = rng(seed), 0.0, 0.0
+    for _ in range(reps):
+        A = [sum(gauss(r) for _ in range(n)) / n for _ in range(4)]
+        B = [sum(gauss(r) for _ in range(n)) / n for _ in range(4)]
+        k = argmax(A)
+        m += A[k]
+        d += B[k]
+    return m / reps, d / reps
+
+
 if __name__ == '__main__':
     import sys, time
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 300
-    for name, kw in (('DQN（默认）', {}), ('拿掉目标网络', dict(target=False)), ('拿掉经验回放', dict(replay=False)), ('两样都拿掉', dict(replay=False, target=False))):
+    for name, kw in (('DQN（默认）', {}), ('拿掉目标网络', dict(target=False)), ('一次也学 32 条，但只拿最近的', dict(replay='recent')), ('拿掉经验回放', dict(replay=False)), ('两样都拿掉', dict(replay=False, target=False))):
         t0 = time.time()
         L = DQN(**kw)
         for _ in range(n):
@@ -176,3 +196,5 @@ if __name__ == '__main__':
         tail = L.returns[-100:]
         print(f'{name} 种子 3，{n} 局（{L.steps} 步）：最后 100 局平均回报 {sum(tail) / len(tail):.1f}，掉下去 {sum(L.falls[-100:])} 次；'
               f'起点的 max Q {L.q_start():.1f}；不探索走 20 遍平均 {sum(x[0] for x in g) / 20:.1f}，掉下去 {sum(x[1] for x in g)} 次（{time.time() - t0:.0f} 秒）', flush=True)
+    for n in (5, 20, 100):
+        print('四个方向真值都是 0，各试', n, '次：取最大平均 %.3f，一份挑、另一份打分平均 %.3f' % max_bias(n))

@@ -14,8 +14,8 @@
 | 第3层 | [知道规则就能算：动态规划](https://wuliubao.github.io/bandit-to-rlhf/layer3-dp.html) | 课程第 01 讲的 3 × 4 网格：逐格套贝尔曼方程，策略评估、策略改进、策略迭代、价值迭代 |
 | 第4层 | [不知道规则就去试：蒙特卡洛和 TD](https://wuliubao.github.io/bandit-to-rlhf/layer4-mc-td.html) | 还是那张网格，不知道 P：蒙特卡洛走完倒着算回报再更新，TD 走一步就用 r + γV(s′) 更新；同一批经历比误差，讲偏差和方差 |
 | 第5层 | [边走边学怎么走：Q-learning 和 SARSA](https://wuliubao.github.io/bandit-to-rlhf/layer5-q-sarsa.html) | 悬崖边的石板路，每格四根 Q 小柱，ε-贪心边走边试；Q-learning 的目标取下一格最大的 Q，SARSA 用下一步真正要做的动作，学出贴着悬崖和绕开悬崖两条路，讲同策略和离策略 |
-| 第6层 | [表存不下：线性近似](https://wuliubao.github.io/bandit-to-rlhf/layer6-linear.html) | 还是悬崖石板路，地面变滑，位置是两个实数；32 个特征 φ(s) 记下离每块石板中心多近，Q(s, ·) = Wφ(s)，更新只改一行 W[a] += αδφ(s)；比按石板查表学得快、掉得少，讲泛化和特征宽度 σ |
-| 第7层 | [DQN：让网络自己学特征](https://wuliubao.github.io/bandit-to-rlhf/layer7-dqn.html) | 还是滑的悬崖石板路，Q 换成一张小网络（两个数进、32 个 ReLU、四个 Q 出），反向传播一步改两层；经验回放从池里随机抽 32 条一起学，目标网络每 200 步照抄一次；石板上画出 32 个隐藏单元的分界线，拿掉目标网络 Q 值会炸到几百万 |
+| 第6层 | [表存不下：线性近似](https://wuliubao.github.io/bandit-to-rlhf/layer6-linear.html) | 还是悬崖石板路，地面变滑，位置是两个实数；32 个特征 φ(s) 记下离每块石板中心多近，Q(s, ·) = Wφ(s)，更新只改一行 W[a] += αδφ(s)；比按石板查表学得快、掉得少，讲泛化、把石板切细再查表行不行、特征宽度 σ |
+| 第7层 | [DQN：让网络自己学特征](https://wuliubao.github.io/bandit-to-rlhf/layer7-dqn.html) | 还是滑的悬崖石板路，Q 换成一张小网络（两个数进、32 个 ReLU、四个 Q 出），反向传播一步改两层；经验回放从池里随机抽 32 条一起学，目标网络每 200 步照抄一次；石板上画出 32 个隐藏单元的分界线，拿掉目标网络 Q 值会炸到几百万；max 为什么会高估，最后把查表、线性、网络三层放在一张表里比 |
 
 后面还有第8到第13层、汇总层和四条支线，从 REINFORCE、Actor-Critic、PPO，再到 RLHF、DPO 和 GRPO。完整路线和每层的设计在 [docs/plan.md](docs/plan.md)，排法参照极客时间《强化学习快速入门与实战》和强化学习 3D 实验台。
 
@@ -40,7 +40,7 @@ python3 -m http.server 8000
 
 ## 参考实现
 
-`ref/` 里是每一层的 Python 参考实现。随机数和页面里的 `NV.rng`、`NV.gauss` 一模一样（mulberry32 加 Box-Muller），页面的 JS 逐行照着写，页面上的数和 Python 逐位一致；小实验用的种子也是用它挑的。
+`ref/` 里是每一层的 Python 参考实现。随机数和页面里的 `NV.rng`、`NV.gauss` 一模一样（mulberry32 加 Box-Muller），页面的 JS 逐行照着写，每一局的回报、步数和 Python 完全一样（权重这类中间数偶尔在小数第 15 位左右有差别）；小实验用的种子也是用它挑的。
 
 ```bash
 cd ref
@@ -51,6 +51,8 @@ python layer2.py       # 第2层：走廊上的精确 V，打滑时每局的回�
 python layer3.py       # 第3层：策略评估、策略迭代、价值迭代，换每步的奖励看箭头怎么变
 python layer4.py       # 第4层：蒙特卡洛和 TD 吃同一批经历，不同 α 下的平均误差
 python layer5.py       # 第5层：Q-learning 和 SARSA 在悬崖行走上各跑 500 局，学到的路和 100 次平均回报
-python layer6.py       # 第6层：线性近似的 Q-learning，σ = 0.6、查表、太宽、地面不滑各跑 300 局和 100 次平均（要两分钟左右）
-python layer7.py       # 第7层：DQN 和拿掉目标网络、拿掉回放、两样都拿掉，各跑 300 局（纯 Python 手写的网络，要两三分钟）
+python layer6.py       # 第6层：线性近似的 Q-learning，σ = 0.6、查表、太宽、换成 SARSA、地面不滑各跑 300 局和 100 次平均（要两分钟左右）
+python layer6.py table # 第6层：把石板切成 1 × 1、2 × 2、4 × 4、8 × 8 再查表，和 32 个特征比（各 30 次、每次 3000 局，要几分钟）
+python layer7.py       # 第7层：DQN、拿掉目标网络、只拿最近 32 条、拿掉回放、两样都拿掉，各跑 300 局，加上 max 高估的小算例（纯 Python 手写的网络，要几分钟）
+python layer7_variants.py  # 第7层：Double 和 Dueling 各跑 20 次（要十几分钟到半小时；加一个数字只跑前几个种子）
 ```

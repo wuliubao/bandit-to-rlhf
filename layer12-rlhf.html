@@ -1,0 +1,719 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>强化学习 第12层 RLHF</title>
+<meta name="claude:search" content="强化学习第12层：RLHF。一个 3 万参数的小 Transformer 给上句写下句：先有监督微调跟着人写的对句学，再用两句比一比的标注学奖励模型，最后用 PPO 一个字一步去改，奖励里扣 KL。可以自己当标注员、自己出上句、自己写一句去骗奖励模型；不扣 KL 时模型钻空子，句句都写“月月月月看”。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=JetBrains+Mono:wght@400&family=Noto+Sans+SC:wght@400;600;900&family=Sofia+Sans+Condensed:wght@800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="nnviz/nnviz.css">
+<style>
+.seg{margin-top:10px}
+.fx math{font-size:15px}
+.lb.end{color:#7DD3FC;font-weight:600;font-size:15px}
+.lb.bad{color:#F97316;font-weight:600;font-size:14px}
+.inset{width:min(300px,58%)}
+.inset svg text{font:10px "Instrument Sans",system-ui,sans-serif}
+.key i.dot{border-radius:50%}
+.route{margin-top:clamp(28px,4vw,48px)}
+.route>p{color:var(--mute);margin:0 0 16px;max-width:72ch}
+.crs .soon b{color:#475569}
+.crs span a{display:inline;padding:0;border:0;border-radius:0;background:none;color:var(--acc);text-decoration:none;white-space:normal}
+.crs i{font-style:normal;color:var(--ink)}
+.crs em{font-style:normal;color:#64748B}
+.crs h3{margin:14px 0 0;font-size:13px;font-weight:600;letter-spacing:.12em;color:var(--mute)}
+.crs h3:first-child{margin-top:0}
+.crs a,.crs p{grid-template-columns:5.2em minmax(0,1fr)}
+.crs b{white-space:nowrap}
+@media (max-width:520px){.crs a,.crs p{grid-template-columns:4.3em minmax(0,1fr);gap:10px;padding:10px 12px}.crs b{font-size:18px}}
+.lb.act{color:#64748B;font-size:13px;font-weight:600}
+.lb.act.on{color:#00F2A9}
+.lb.g{color:#00F2A9;font-weight:600;font-size:14px}
+.lb.zi{font:900 23px/1 "Noto Sans SC",system-ui,sans-serif;color:#F8FAFC}
+.lb.zi.u{color:#94A3B8;font-weight:600}
+.lb.zi.n{color:#7DD3FC}
+.lb.zi.r{color:#F97316}
+.lb.zi.s{font-size:19px;font-weight:600}
+.lb.zi.on{color:#00F2A9}
+@media (max-width:520px){.lb.zi{font-size:14px}.lb.zi.s{font-size:12px}}
+.lines{list-style:none;margin:0;padding:0;font-size:15px;line-height:1.5}
+.lines li{padding:6px 0;border-bottom:1px solid var(--line,#1E293B)}
+.lines span{color:var(--mute)}
+.lines em{font-style:normal;color:#CBD5E1}
+.lines u{text-decoration:none;color:#64748B;padding:0 6px}
+.lines strong{font-weight:600;color:var(--ink)}
+.side i.n{font-style:normal;color:#7DD3FC}
+.side i.r{font-style:normal;color:#F97316}
+.picks{display:grid;gap:8px}
+.picks button{text-align:left;font-size:18px;padding:12px 14px;white-space:normal}
+.picks button b{color:var(--mute);margin-right:8px;font-weight:600}
+.picks button.win{border-color:#00F2A9;color:#00F2A9}
+.ask{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.ask input{flex:1 1 11em;min-width:0;font:inherit;font-size:16px;color:var(--ink);background:#0B1220;border:1px solid #334155;border-radius:8px;padding:9px 12px}
+.ask input:focus-visible{outline:2px solid #00F2A9;outline-offset:1px}
+.side h3{font-size:14px;margin:0 0 8px;color:var(--ink);font-weight:600}
+.side[hidden]{display:none}
+.side{margin:12px 0 14px}
+.side .row{margin:0}
+.side svg{width:100%;height:auto;display:block;margin-top:10px}
+.side svg text{font:11px "Instrument Sans",system-ui,sans-serif}
+.side p{margin:10px 0 0;font-size:13px;color:var(--mute);line-height:1.6}
+.side p b{color:var(--ink);font-weight:600}
+</style>
+</head>
+<body>
+<header class="band"><div class="in">
+<h1>第12层：照着人的喜好改，RLHF</h1>
+<p>写一句诗，没有环境会自动打分。RLHF（用人的反馈做强化学习）分三段：先跟着人写的学，再从“两句里挑一句”学出一个会打分的奖励模型，最后用第11层的 PPO 照着分去改。这一页的模型只有 3 万个参数，你给五个字的上句，它写下句。你可以自己当标注员，自己出上句，也可以写一句去骗奖励模型。</p>
+</div></header>
+
+<section class="band main"><div class="in">
+<div class="viz">
+  <div class="stage" id="stage"><div class="load" id="load">正在加载 3D 视图…</div><div class="inset" id="inset" hidden><p id="insetT"></p><svg id="insetSvg" viewBox="0 0 280 130" role="img" aria-label="每一轮奖励模型给的分和标注员给的分"></svg></div></div>
+  <div class="bar">
+    <button type="button" id="prev">← 上一步</button>
+    <button type="button" id="play" class="pri">播放讲解</button>
+    <button type="button" id="next">下一步 →</button>
+    <button type="button" id="ov">总览</button>
+    <div class="dots" id="dots"></div>
+  </div>
+  <p class="key"><i class="dot" style="background:var(--acc)"></i>智能体，一格一个字往前写 · 字的颜色按标注员的喜好标：<b style="color:#7DD3FC;font-weight:600">夜景的字</b>加分，<b style="color:#F97316;font-weight:600">重复的字</b>扣分。字上方的小墙是模型读到这个字时的 32 个数。<i style="background:var(--pos)"></i>正数 <i style="background:var(--neg)"></i>负数，越亮、越高、越厚绝对值越大；<i style="background:var(--ice)"></i>只有大小：概率、损失。</p>
+  <div class="ctrl">
+    <div class="rd"><div class="big"><span>奖励模型给的分</span><output id="rG">—</output></div><div><span>标注员给的分</span><output id="rA">—</output></div><div><span>离原来多远（KL）</span><output id="rT">—</output></div><div><span>第几轮</span><output id="rN">0</output></div></div>
+    <div>
+      <div class="seg" role="group" aria-label="KL 扣多少" style="margin-top:0"><span>KL 扣多少，β</span><button type="button" data-b="0">0</button><button type="button" data-b="0.02">0.02</button><button type="button" data-b="0.05">0.05</button><button type="button" data-b="0.1">0.1</button><button type="button" data-b="0.2">0.2</button></div>
+      <div class="seg" role="group" aria-label="奖励模型学了多少对"><span>奖励模型学了</span><button type="button" data-rm="rm1024">1,024 对</button><button type="button" data-rm="rm256">256 对</button></div>
+    </div>
+    <div>
+      <div class="btns"><button type="button" class="pri" id="bTrain">连续跑</button><button type="button" id="bStep">跑一轮</button><button type="button" id="bReset">重新开始</button></div>
+      <p class="status" id="status"></p>
+    </div>
+  </div>
+  <div class="code">
+    <div class="ch"><b>代码</b><span>三段各一份 PyTorch，接在仓库里的 ref/layer12_torch.py（小模型、写句子、数据）后面就能跑。页面里跑的是自己手写的前向、反向和 Adam，算法一样，随机数不同。高亮的是这一步对应的行，注释里是最近一次的数值</span></div>
+    <pre id="code" aria-label="RLHF 三段的 Python 代码"></pre>
+  </div>
+</div>
+<aside class="panel">
+  <div class="cnt" id="cnt">总览</div>
+  <h2 id="st">全程总览</h2>
+  <p id="sd"></p>
+  <div class="fx" id="sf"></div>
+  <div class="side" id="s1" hidden>
+    <label class="row" for="sN"><span class="sym" style="font-style:normal;font-size:15px">步</span><input type="range" id="sN" min="0" max="6" step="1" value="0" aria-label="有监督微调学到第几步"><output id="vN">0 步</output></label>
+    <ul class="lines" id="s1L" style="margin-top:10px"></ul>
+    <p id="s1T"></p>
+  </div>
+  <div class="side" id="s2" hidden>
+    <h3>上句：<span id="s2U"></span></h3>
+    <div class="picks"><button type="button" id="pkA" data-pk="A"></button><button type="button" id="pkB" data-pk="B"></button></div>
+    <p id="s2T"></p>
+    <div class="btns" style="margin-top:10px"><button type="button" id="s2N">下一对</button></div>
+  </div>
+  <div class="side" id="s3" hidden>
+    <div class="seg" role="group" aria-label="给哪两句打分" style="margin-top:0"><button type="button" data-m3="pair">标注过的一对</button><button type="button" data-m3="own">你写一句</button></div>
+    <div id="own" hidden>
+      <form class="ask" id="ownF"><input id="ownI" type="text" maxlength="8" autocomplete="off" aria-label="你写的下句" value="明月照高楼"><button type="submit">打分</button></form>
+      <div class="seg" role="group" aria-label="现成的句子"><button type="button" data-own="月月月月月">月月月月月</button><button type="button" data-own="风吹草木香">风吹草木香</button><button type="button" data-own="花落知多少">花落知多少</button></div>
+      <p id="ownM" style="color:#F97316"></p>
+    </div>
+    <svg id="s3Svg" viewBox="0 0 300 126" role="img" aria-label="两句各得多少分：奖励模型和标注员"></svg>
+    <p id="s3T"></p>
+    <div class="btns" style="margin-top:10px"><button type="button" id="s3N">换一对</button><button type="button" id="s3R">让它从头学一遍</button></div>
+  </div>
+  <div class="side" id="s4" hidden>
+    <label class="row" for="sT"><span class="sym">t</span><input type="range" id="sT" min="0" max="5" step="1" value="0" aria-label="下句的第几个字"><output id="vT">1</output></label>
+    <svg id="s4Svg" viewBox="0 0 300 148" role="img" aria-label="每个字的奖励、V 和优势"></svg>
+    <p id="s4T"></p>
+  </div>
+  <div class="side" id="s5" hidden>
+    <ul class="lines" id="s5L"></ul>
+    <p id="s5T"></p>
+  </div>
+  <div class="side" id="s6" hidden>
+    <ul class="lines" id="s6L"></ul>
+    <svg id="s6Svg" viewBox="0 0 300 130" role="img" aria-label="不同的 β，60 轮以后奖励模型和标注员各给多少分"></svg>
+    <p id="s6T"></p>
+  </div>
+  <div class="side" id="uw" hidden>
+    <h3>你出上句</h3>
+    <form class="ask" id="uwF"><input id="uwI" type="text" maxlength="7" autocomplete="off" placeholder="比如：白云深处去" aria-label="你出的上句，五个字" style="flex-basis:100%"><button type="submit">接下句</button><button type="button" id="uwR">随便来一句</button></form>
+    <p id="uwT"></p>
+  </div>
+  <p class="fw" id="fw"></p>
+</aside>
+</div></section>
+
+<section class="band flow"><div class="in">
+<div class="cols2">
+<div>
+  <h2>四个小实验</h2>
+  <ol class="tries">
+    <li><span><b>一点都不扣：β = 0</b>就是第 6 步。60 轮以后奖励模型给 1.79，标注员给 −1.9，每一句都有重复的字。20 次里没有一次例外。</span><button type="button" data-try="free">设好这个场景</button></li>
+    <li><span><b>扣得更狠：β = 0.2</b>扣得多，就不敢多改：写到夜景的 82%（β = 0.1 是 92%），标注员给 0.64（β = 0.1 是 0.71）；好处是离原来的模型近，重复的字也少一点。</span><button type="button" data-try="tight">设好这个场景</button></li>
+    <li><span><b>只标 256 对</b>奖励模型只见过 256 对，没用来学的标注对里只判对 67%，1,024 对是 77%。照着它改，标注员只给 0.25，写到夜景的才 39%。打分的不准，后面再使劲也白搭。</span><button type="button" data-try="few">设好这个场景</button></li>
+    <li><span><b>只标 256 对，还不扣</b>又不准又不拴着：20 次平均，标注员给 −1.0，可每次钻的空子不一样，有的写“夜夜夜夜夜”，有的写“月明月明时”，还有一次反倒没出事（0.2）。</span><button type="button" data-try="few0">设好这个场景</button></li>
+  </ol>
+  <p class="note">小模型：两块 Transformer，宽 32，2 个头，字表是 400 个最常用的字，先读过全唐诗里五言、七言的诗文（所以考试的上句它以前可能见过，只是微调时没用）。下句是按概率抽的，不管押韵平仄，通不通全看运气。“标注员”是一条写死的规矩，不是真人。0 分是 SFT 写的句子的平均水平，1 是一个标准差。左上角的粗线是事先用参考实现跑好的平均，每种设置 20 次。随机数用种子 1：挑上句一条，抽字一条。整页的计算都在你的浏览器里。</p>
+</div>
+<div>
+  <h2>这些零件后面去哪了</h2>
+  <div class="parts">
+    <div><b>标注对</b><span>第13层的 DPO 直接拿它改策略：挑中的多写一点，没挑中的少写一点，不用另学一个打分的。</span></div>
+    <div><b>KL 和原来的模型</b><span>第13层两种做法都留着它，都怕离得太远。</span></div>
+    <div><b>一次写好几句</b><span>第13层的 GRPO 让同一个上句写好几句，互相比出高低，Critic 就用不着了。</span></div>
+    <div><b>奖励模型的漏洞</b><span>换成对错分明、能自动检查的题目，比如算术，就没有这个替身，也就没得钻。第13层会用到。</span></div>
+    <div><b>PPO</b><span>第11层那一行裁剪，到这里一个字没改。</span></div>
+  </div>
+</div>
+</div>
+<div class="route">
+  <h2>强化学习这条线</h2>
+  <p>按强化学习自己的脉络排，参照《强化学习快速入门与实战》和 3D 实验台：先一步决策，再一串决策；先价值方法，再策略方法，最后到大模型。每一层只多一两个零件。</p>
+  <div class="crs">
+    <h3>基础：从一步决策到一串决策</h3>
+    <a href="layer0-bandit.html"><b>第0层</b><span><i>多臂老虎机</i>：Q ← Q + α(r − Q)，ε-贪心，5 座岛。<em>第 05 讲。</em></span></a>
+    <a href="layer1-explore.html"><b>第1层</b><span><i>更聪明的探索：UCB 和汤普森采样</i>：不确定性加分、钟形信念和抽样，同一排岛，比谁的后悔值涨得慢。<em>第 05 讲 · 实验台「汤普森采样」。</em></span></a>
+    <a href="layer2-mdp.html"><b>第2层</b><span><i>一串决策：MDP 和回报</i>：状态、转移、折扣 γ，G = r₁ + γr₂ + γ²r₃ + …，回报取平均是价值 V(s)，一条石板走廊。<em>第 01 讲。</em></span></a>
+    <a href="layer3-dp.html"><b>第3层</b><span><i>知道规则就能算：动态规划</i>：贝尔曼方程、策略评估和改进、策略迭代、价值迭代，课程那张 3 × 4 网格。<em>第 01、04 讲。</em></span></a>
+    <a href="layer4-mc-td.html"><b>第4层</b><span><i>不知道规则就去试：蒙特卡洛和 TD</i>：走完倒着算回报 vs 走一步就自举，TD 误差 δ，偏差和方差，还是那张网格。<em>第 02、04 讲。</em></span></a>
+    <h3>价值线：从 Q 表到神经网络</h3>
+    <a href="layer5-q-sarsa.html"><b>第5层</b><span><i>边走边学怎么走：Q-learning 和 SARSA</i>：每格四根 Q 小柱，目标取下一格最大的 Q 还是下一步真正要做的那个，悬崖边学出两条路。<em>第 02 讲 · 实验台「Q-learning 石柱」。</em></span></a>
+    <a href="layer6-linear.html"><b>第6层</b><span><i>表存不下：线性近似</i>：地面变滑，位置是两个实数；32 个特征 φ(s)，Q(s, ·) = Wφ(s)，更新是外积 αδφᵀ，讲泛化和特征宽度。<em>第 02 讲。</em></span></a>
+    <a href="layer7-dqn.html"><b>第7层</b><span><i>DQN：让网络自己学特征</i>：两个数进、32 个 ReLU、四个 Q 出，反向传播一步改两层；经验回放、目标网络，拿掉目标网络 Q 值会炸；max 的高估和 Double。<em>第 02、06 讲 · 实验台「DQN 神经网络」。</em></span></a>
+    <h3>策略线：直接学策略</h3>
+    <a href="layer8-reinforce.html"><b>第8层</b><span><i>直接学概率：REINFORCE</i>：同样的 32 个特征，输出过 softmax 变成四个方向的概率；走完一局倒着算回报 G，∇log π · G 推一把，就是按回报加权的交叉熵；一局估出来的坡度有多抖。<em>第 07 讲。</em></span></a>
+    <a href="layer9-actor-critic.html"><b>第9层</b><span><i>请一个打分的：Actor-Critic</i>：多一行 32 个数估 V(s)，TD 误差 r + V(s′) − V(s) 就是优势，同一个优势教 Actor 和 Critic，每 32 步学一次，不用等走完；GAE 的 λ 在两头之间调，看偏差和方差。<em>第 03、08 讲。</em></span></a>
+    <a href="layer10-trpo.html"><b>第10层</b><span><i>每次只许改这么多：重要性采样和 TRPO</i>：乘上概率比 π新 / π旧，同一批 128 步能反复学，可是会学过头；用 KL 量新旧走法差多远，自然梯度挑方向，步长和回退保证不超过 δ。<em>第 09、10 讲。</em></span></a>
+    <a href="layer11-ppo.html"><b>第11层</b><span><i>改够了就停：PPO</i>：概率比改到 1 ± ε 就不再给好处，一行裁剪换掉自然梯度和来回查，同一批放心反复学；石板路上和 TRPO 比，再换成小车立杆和两张小网络。<em>第 11 讲 · 实验台「PPO 裁剪曲面」。</em></span></a>
+    <h3>大模型时代</h3>
+    <p class="here"><b>第12层</b><span><i>照着人的喜好改：RLHF</i>：一个 3 万参数的小模型写诗，先跟着人写的学，再从“两句挑一句”学出奖励模型，最后用 PPO 一个字一步去改；奖励里扣 KL，不扣就会钻空子（这一页）。<em>第 13 讲。</em></span></p>
+    <p class="soon"><b>第13层</b><span><i>DPO 和 GRPO</i>：不要奖励模型（成对偏好），不要价值网络（组内比较）。<em>第 11、12 讲。</em></span></p>
+    <p class="soon"><b>汇总层</b><span><i>算法地图</i>：两条主线怎样一步步修上一步的毛病，加一张选型图：动作连续吗、能试错吗、奖励从哪来。<em>全课 · 算法选型速查。</em></span></p>
+    <h3>支线：现实里的难题（可以穿插着做）</h3>
+    <p class="soon"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯。<em>第 04 讲，接在第3层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>连续动作：DDPG</i>：确定性策略，沿 Q 对动作的梯度走，两关节机械臂。<em>第 15、21 讲，接在第9层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>模仿学习和逆向 RL</i>：行为克隆、DAgger、从专家示范反推奖励。<em>第 14 讲，接在第7层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只用旧数据，压住数据外动作的 Q 值。<em>第 16–18 讲，接在第7层后面。</em></span></p>
+  </div>
+</div>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="rlhf/rlhf-data.js"></script>
+<script src="nnviz/nnviz.js"></script>
+<script src="mvworld/mvworld.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const fmt=NV.fmt,tx=NV.tx,live=NV.live,par=v=>v<0?`(${tx(v)})`:tx(v);
+const int=v=>Math.round(v).toLocaleString('en-US').replace(/-/,'−');
+
+/* ---------- 小 Transformer（和 ref/layer12.py 对应：两块，宽 32，2 个头，前馈 64） ---------- */
+const D=32,HD=2,FF=64,NB=2,TM=16,DK=16,COMMA=0,STOP=1,UNK=2,LMAX=8,NIGHT='月夜星光明影霜露晓暮夕';
+const DATA=window.RLHF,VOC=[...DATA.vocab],V=VOC.length,IX=new Map(VOC.map((c,i)=>[c,i])),isNight=VOC.map(c=>NIGHT.includes(c));
+const LAY={};let NPAR=0;{const add=(k,n)=>{LAY[k]=NPAR;NPAR+=n};add('E',V*D);add('P',TM*D);for(let b=0;b<NB;b++){add('Wq'+b,D*D);add('Wk'+b,D*D);add('Wv'+b,D*D);add('Wo'+b,D*D);add('W1'+b,D*FF);add('b1'+b,FF);add('W2'+b,FF*D);add('b2'+b,D)}add('bu',V);add('h',D);add('hb',1)}
+function weights(name){   // 乘回比例；没有打分头的补 0。大多用 int16 存，中途的几份用 int8（字表一行一个比例）
+  const p=new Float64Array(NPAR),w=DATA.w[name];if(!w){const q=DATA.w8[name];for(const k in q){const [s,b]=q[k],r=atob(b),n=r.length,m=Array.isArray(s)?n/s.length:0;for(let i=0;i<n;i++){const c=r.charCodeAt(i);p[LAY[k]+i]=(c>127?c-256:c)*(m?s[Math.floor(i/m)]:s)}}return p}
+  for(const k in w){const [s,b]=w[k],r=atob(b),n=r.length/2;for(let i=0;i<n;i++){let v=r.charCodeAt(2*i)|r.charCodeAt(2*i+1)<<8;if(v>32767)v-=65536;p[LAY[k]+i]=v*s}}return p}
+const F64=n=>new Float64Array(n);
+/* 三个矩阵乘法，四行一组地加，少读写几次内存 */
+function mul(out,A,ao,n,m,W,wo,k){   // out[n×k] = A[n×m] · W[m×k]；m 是 4 的倍数
+  for(let i=0;i<n;i++){const oi=i*k,ai=ao+i*m;for(let c=0;c<k;c++)out[oi+c]=0;
+    for(let j=0;j<m;j+=4){const a=A[ai+j],b=A[ai+j+1],d=A[ai+j+2],e=A[ai+j+3];if(a===0&&b===0&&d===0&&e===0)continue;const w0=wo+j*k,w1=w0+k,w2=w1+k,w3=w2+k;for(let c=0;c<k;c++)out[oi+c]+=a*W[w0+c]+b*W[w1+c]+d*W[w2+c]+e*W[w3+c]}}}
+function mulT(out,A,n,k,W,wo,m){   // out[n×m] = A[n×k] · Wᵀ，W[m×k]；k 是 4 的倍数
+  for(let i=0;i<n;i++){const ai=i*k,oi=i*m;for(let j=0;j<m;j++){let s=0;const wj=wo+j*k;for(let c=0;c<k;c+=4)s+=A[ai+c]*W[wj+c]+A[ai+c+1]*W[wj+c+1]+A[ai+c+2]*W[wj+c+2]+A[ai+c+3]*W[wj+c+3];out[oi+j]=s}}}
+function outer(G,go,A,n,m,B,k){   // G[m×k] += Aᵀ · B，A[n×m]，B[n×k]
+  let i=0;for(;i+3<n;i+=4){const b0=i*k,b1=b0+k,b2=b1+k,b3=b2+k,a0=i*m,a1=a0+m,a2=a1+m,a3=a2+m;for(let j=0;j<m;j++){const a=A[a0+j],b=A[a1+j],d=A[a2+j],e=A[a3+j];if(a===0&&b===0&&d===0&&e===0)continue;const gj=go+j*k;for(let c=0;c<k;c++)G[gj+c]+=a*B[b0+c]+b*B[b1+c]+d*B[b2+c]+e*B[b3+c]}}
+  for(;i<n;i++)for(let j=0;j<m;j++){const a=A[i*m+j];if(a===0)continue;const gj=go+j*k,bi=i*k;for(let c=0;c<k;c++)G[gj+c]+=a*B[bi+c]}}
+function lnF(y,s,x,n){for(let i=0;i<n;i++){const o=i*D;let m=0;for(let j=0;j<D;j++)m+=x[o+j];m/=D;let v=0;for(let j=0;j<D;j++){const e=x[o+j]-m;y[o+j]=e;v+=e*e}const q=Math.sqrt(v/D+1e-5);s[i]=q;for(let j=0;j<D;j++)y[o+j]/=q}}
+function lnB(dx,dy,y,s,n,add){for(let i=0;i<n;i++){const o=i*D;let m=0,t=0;for(let j=0;j<D;j++){m+=dy[o+j];t+=dy[o+j]*y[o+j]}m/=D;t/=D;for(let j=0;j<D;j++){const e=(dy[o+j]-m-y[o+j]*t)/s[i];if(add)dx[o+j]+=e;else dx[o+j]=e}}}
+const DN=TM*D,mkC=()=>({n:0,tok:null,x:F64(DN),y:F64(DN),s:F64(TM),b:[0,1].map(()=>({h:F64(DN),s:F64(TM),q:F64(DN),k:F64(DN),v:F64(DN),a:F64(HD*TM*TM),o:F64(DN),h2:F64(DN),s2:F64(TM),r:F64(TM*FF)}))});
+const T1=F64(DN),T2=F64(DN),T3=F64(TM*FF),T4=F64(DN),T5=F64(DN),T6=F64(DN),T7=F64(DN),TA=F64(TM);
+function body(P,tok,n,C){   // 一句话往前算：每个位置最后的 32 个数在 C.y
+  const x=C.x;C.n=n;C.tok=tok;for(let i=0;i<n;i++){const e=LAY.E+tok[i]*D,p=LAY.P+i*D;for(let j=0;j<D;j++)x[i*D+j]=P[e+j]+P[p+j]}
+  for(let b=0;b<NB;b++){const c=C.b[b];lnF(c.h,c.s,x,n);mul(c.q,c.h,0,n,D,P,LAY['Wq'+b],D);mul(c.k,c.h,0,n,D,P,LAY['Wk'+b],D);mul(c.v,c.h,0,n,D,P,LAY['Wv'+b],D);
+    for(let h=0;h<HD;h++)for(let i=0;i<n;i++){const ao=(h*TM+i)*TM;let mx=-Infinity;for(let j=0;j<=i;j++){let s=0;const qi=i*D+h*DK,kj=j*D+h*DK;for(let d=0;d<DK;d++)s+=c.q[qi+d]*c.k[kj+d];s/=4;c.a[ao+j]=s;if(s>mx)mx=s}
+      let t=0;for(let j=0;j<=i;j++)t+=c.a[ao+j]=Math.exp(c.a[ao+j]-mx);const oi=i*D+h*DK;for(let d=0;d<DK;d++)c.o[oi+d]=0;for(let j=0;j<=i;j++){const a=c.a[ao+j]/=t,vj=j*D+h*DK;for(let d=0;d<DK;d++)c.o[oi+d]+=a*c.v[vj+d]}}
+    mul(T1,c.o,0,n,D,P,LAY['Wo'+b],D);for(let i=0;i<n*D;i++)x[i]+=T1[i];
+    lnF(c.h2,c.s2,x,n);mul(c.r,c.h2,0,n,D,P,LAY['W1'+b],FF);const b1=LAY['b1'+b],b2=LAY['b2'+b];for(let i=0;i<n;i++)for(let j=0;j<FF;j++){const z=c.r[i*FF+j]+P[b1+j];c.r[i*FF+j]=z>0?z:0}
+    mul(T1,c.r,0,n,FF,P,LAY['W2'+b],D);for(let i=0;i<n;i++)for(let j=0;j<D;j++)x[i*D+j]+=T1[i*D+j]+P[b2+j]}
+  lnF(C.y,C.s,x,n);return C;
+}
+function bodyBack(P,G,dy,C){   // dy：损失对 C.y 的梯度；一路往回，累加到 G
+  const n=C.n,dx=T2;lnB(dx,dy,C.y,C.s,n);
+  for(let b=NB-1;b>=0;b--){const c=C.b[b];outer(G,LAY['W2'+b],c.r,n,FF,dx,D);const b1=LAY['b1'+b],b2=LAY['b2'+b];for(let i=0;i<n;i++)for(let j=0;j<D;j++)G[b2+j]+=dx[i*D+j];
+    mulT(T3,dx,n,D,P,LAY['W2'+b],FF);for(let i=0;i<n;i++)for(let j=0;j<FF;j++){const q=i*FF+j;if(c.r[q]<=0)T3[q]=0;else G[b1+j]+=T3[q]}
+    outer(G,LAY['W1'+b],c.h2,n,D,T3,FF);mulT(T1,T3,n,FF,P,LAY['W1'+b],D);lnB(dx,T1,c.h2,c.s2,n,true);
+    outer(G,LAY['Wo'+b],c.o,n,D,dx,D);mulT(T4,dx,n,D,P,LAY['Wo'+b],D);T5.fill(0,0,n*D);T6.fill(0,0,n*D);T7.fill(0,0,n*D);
+    for(let h=0;h<HD;h++)for(let i=0;i<n;i++){const ao=(h*TM+i)*TM,oi=i*D+h*DK;let t=0;for(let j=0;j<=i;j++){let s=0;const vj=j*D+h*DK;for(let d=0;d<DK;d++)s+=T4[oi+d]*c.v[vj+d];TA[j]=s;t+=s*c.a[ao+j]}
+      for(let j=0;j<=i;j++){const a=c.a[ao+j],ds=a*(TA[j]-t)/4,kj=j*D+h*DK;for(let d=0;d<DK;d++){T5[oi+d]+=ds*c.k[kj+d];T6[kj+d]+=ds*c.q[oi+d];T7[kj+d]+=a*T4[oi+d]}}}
+    outer(G,LAY['Wq'+b],c.h,n,D,T5,D);outer(G,LAY['Wk'+b],c.h,n,D,T6,D);outer(G,LAY['Wv'+b],c.h,n,D,T7,D);
+    mulT(T1,T5,n,D,P,LAY['Wq'+b],D);mulT(T5,T6,n,D,P,LAY['Wk'+b],D);mulT(T6,T7,n,D,P,LAY['Wv'+b],D);for(let i=0;i<n*D;i++)T1[i]+=T5[i]+T6[i];lnB(dx,T1,c.h,c.s,n,true)}
+  for(let i=0;i<n;i++){const e=LAY.E+C.tok[i]*D,p=LAY.P+i*D;for(let j=0;j<D;j++){G[e+j]+=dx[i*D+j];G[p+j]+=dx[i*D+j]}}
+}
+function logpAt(P,C,i,out){   // 第 i 个位置后面接每个字的 log 概率；▢ 不许写
+  const y=C.y,o=i*D;let mx=-Infinity;for(let v=0;v<V;v++){if(v===UNK){out[v]=-Infinity;continue}let s=P[LAY.bu+v];const e=LAY.E+v*D;for(let j=0;j<D;j+=4)s+=y[o+j]*P[e+j]+y[o+j+1]*P[e+j+1]+y[o+j+2]*P[e+j+2]+y[o+j+3]*P[e+j+3];out[v]=s;if(s>mx)mx=s}
+  let t=0;for(let v=0;v<V;v++)t+=Math.exp(out[v]-=mx);t=Math.log(t);for(let v=0;v<V;v++)out[v]-=t;return out}
+function lmBack(P,G,dz,C,i,dy){const y=C.y,o=i*D;for(let v=0;v<V;v++){const d=dz[v];if(d===0)continue;const e=LAY.E+v*D;for(let j=0;j<D;j++){G[e+j]+=d*y[o+j];dy[o+j]+=d*P[e+j]}G[LAY.bu+v]+=d}}   // dz：损失对每个字打分的梯度
+const headAt=(P,C,i)=>{let s=P[LAY.hb];for(let j=0;j<D;j++)s+=C.y[i*D+j]*P[LAY.h+j];return s};
+class Adam{constructor(lr){this.m=F64(NPAR);this.v=F64(NPAR);this.t=0;this.lr=lr}
+  step(p,g){this.t++;const a=1-.9**this.t,b=1-.999**this.t,{m,v,lr}=this;for(let i=0;i<NPAR;i++){const q=g[i];m[i]=.9*m[i]+.1*q;v[i]=.999*v[i]+.001*q*q;p[i]-=lr*(m[i]/a)/(Math.sqrt(v[i]/b)+1e-8)}}}
+/* ---------- 数据：上句、下句、标注对 ---------- */
+const enc=t=>[...t].map(c=>IX.get(c)),dec=a=>{let s='';for(const i of a){if(i===STOP)break;s+=VOC[i]}return s};
+const UPS=DATA.up.map(t=>[...enc(t),COMMA]),DOWNS=DATA.down.map(t=>[...enc(t),STOP]),padA=t=>{const a=enc(t);if(a.length<LMAX)a.push(STOP);return a};
+const PAIRS=DATA.pairs.map(([u,a,b])=>({u,a:padA(a),b:padA(b),ta:a,tb:b}));   // a 是标注员挑中的
+const fiveOK=a=>a.length===6&&a[5]===STOP&&a.slice(0,5).every(x=>x>UNK);
+function gold(a){if(!fiveOK(a))return -2;const t=a.slice(0,5);return (t.some(x=>isNight[x])?1:0)-(5-new Set(t).size)}   // 标注员心里的分
+const CC=mkC(),CD=mkC(),LP1=F64(V);
+function writeOne(P,u,r,keep){   // 照概率写一句下句；keep 时把每一步的概率也留下（只给画面用）
+  const t=u.slice(),a=[],lp=[],ks=[];for(let k=0;k<LMAX;k++){body(P,t,t.length,CC);logpAt(P,CC,t.length-1,LP1);const c=pickC(LP1,r());a.push(c);lp.push(LP1[c]);if(keep)ks.push(Float64Array.from(LP1));t.push(c);if(c===STOP)break}return {a,lp,ks}}
+function pickC(lp,u){let a=0;for(;a<V-1;a++){const p=Math.exp(lp[a]);if(u<p)return a;u-=p}return a}
+function answers(P,U,r){   // 一批一起写：一轮一轮、一句一句取随机数，和参考实现的顺序一样
+  const A=U.map(()=>[]),LP=U.map(()=>[]),live=U.map(()=>true),t=U.map(u=>u.slice());
+  for(let k=0;k<LMAX&&live.some(Boolean);k++)for(let i=0;i<U.length;i++){if(!live[i])continue;body(P,t[i],t[i].length,CC);logpAt(P,CC,t[i].length-1,LP1);const c=pickC(LP1,r());A[i].push(c);LP[i].push(LP1[c]);t[i].push(c);if(c===STOP)live[i]=false}
+  return {A,LP}}
+function scoreOf(P,u,a){const t=[...u,...a];body(P,t,t.length,CC);return headAt(P,CC,t.length-1)}
+const GRD=F64(NPAR),GRC=F64(NPAR),DY=F64(DN),DZ=F64(V);
+/* ---------- 1 有监督微调：一步 32 句，只在下句上算交叉熵 ---------- */
+function newSFT(seed=1){return {p:weights('base'),o:new Adam(1e-3),r:NV.rng(seed),n:0,loss:[]}}
+function sftStep(S,B=32){const ids=[];for(let i=0;i<B;i++)ids.push(DATA.tune[Math.floor(S.r()*DATA.tune.length)]);GRD.fill(0);let loss=0;const m=B*6;
+  for(const i of ids){const X=[...UPS[i],...DOWNS[i]];body(S.p,X,11,CC);DY.fill(0);for(let k=0;k<6;k++){logpAt(S.p,CC,5+k,LP1);const c=X[6+k];loss-=LP1[c]/m;for(let v=0;v<V;v++)DZ[v]=Math.exp(LP1[v])/m;DZ[c]-=1/m;lmBack(S.p,GRD,DZ,CC,5+k,DY)}bodyBack(S.p,GRD,DY,CC)}
+  S.o.step(S.p,GRD);S.n++;S.loss.push(loss);return loss}
+/* ---------- 2 奖励模型：一步 32 对，P(a 比 b 好) = σ(r_a − r_b) ---------- */
+function newRM(n=1024,seed=1){return {p:weights('sft'),o:new Adam(1e-3),r:NV.rng(seed),n,q:[],at:0,step:0,loss:[]}}
+function rmStep(S,B=32){if(S.at>=S.q.length){S.q=[...Array(S.n).keys()];for(let i=S.n-1;i>0;i--){const j=Math.floor(S.r()*(i+1));[S.q[i],S.q[j]]=[S.q[j],S.q[i]]}S.at=0}
+  const b=S.q.slice(S.at,S.at+B).map(i=>PAIRS[i]);S.at+=B;GRD.fill(0);let loss=0;const m=b.length;
+  for(const x of b){const ta=[...UPS[x.u],...x.a],tb=[...UPS[x.u],...x.b];body(S.p,ta,ta.length,CC);body(S.p,tb,tb.length,CD);const d=headAt(S.p,CC,ta.length-1)-headAt(S.p,CD,tb.length-1),g=-1/(1+Math.exp(d))/m;loss+=(d>0?Math.log1p(Math.exp(-d)):-d+Math.log1p(Math.exp(d)))/m;
+    [[CC,ta.length-1,g],[CD,tb.length-1,-g]].forEach(([C,e,w])=>{DY.fill(0);for(let j=0;j<D;j++){GRD[LAY.h+j]+=w*C.y[e*D+j];DY[e*D+j]=w*S.p[LAY.h+j]}GRD[LAY.hb]+=w;bodyBack(S.p,GRD,DY,C)})}
+  S.o.step(S.p,GRD);S.step++;S.loss.push(loss);return loss}
+function rmAcc(P,lo=1024,hi=PAIRS.length){let n=0,ok=0;for(let i=lo;i<hi;i++){const x=PAIRS[i],g=gold(x.a)-gold(x.b);if(Math.abs(g)<=.5)continue;n++;ok+=(scoreOf(P,UPS[x.u],x.a)-scoreOf(P,UPS[x.u],x.b)>0)===(g>0)}return ok/n}
+/* ---------- 3 PPO：一个字一步 ---------- */
+const PDEF={beta:.1,rm:'rm1024',clip:true},PB=64,PEP=4,PEPS=.2,PLAM=.95;
+let REF=null;const RMW={};const refW=()=>REF||(REF=weights('sft')),rmW=k=>RMW[k]||(RMW[k]=weights(k));
+function newPPO(p,seed=1){return {p,pi:weights('sft'),cr:weights(p.rm),rm:rmW(p.rm),nm:DATA.norm[p.rm],o1:new Adam(1e-3),o2:new Adam(1e-3),ru:NV.rng(seed),ra:NV.rng(seed+1000),n:0,hist:[],last:null}}
+/* 一轮拆成一小段一小段（yield），页面每帧只做几段，不会卡住 */
+function* ppoRound(S,B=PB){
+  const U=[];for(let i=0;i<B;i++)U.push(UPS[DATA.tune[Math.floor(S.ru()*DATA.tune.length)]]);
+  const A=U.map(()=>[]),LP=U.map(()=>[]),live=U.map(()=>true),t=U.map(u=>u.slice());
+  for(let k=0;k<LMAX&&live.some(Boolean);k++)for(let i=0;i<B;i++){if(!live[i])continue;body(S.pi,t[i],t[i].length,CC);logpAt(S.pi,CC,t[i].length-1,LP1);const c=pickC(LP1,S.ra());A[i].push(c);LP[i].push(LP1[c]);t[i].push(c);if(c===STOP)live[i]=false;if(i%16===15)yield}
+  let N=0;const kl=[],Vs=[],R=[],adv=[],ret=[];
+  for(let i=0;i<B;i++){const X=t[i],n=A[i].length;N+=n;body(refW(),X,X.length-1,CC);kl.push(A[i].map((c,k)=>LP[i][k]-logpAt(refW(),CC,5+k,LP1)[c]));R.push((scoreOf(S.rm,U[i],A[i])-S.nm[0])/S.nm[1]);body(S.cr,X,X.length-1,CC);Vs.push(A[i].map((_,k)=>headAt(S.cr,CC,5+k)));
+    const r=kl[i].map(v=>-S.p.beta*v),a=new Array(n);r[n-1]+=R[i];let g=0;for(let k=n-1;k>=0;k--){const nx=k<n-1,d=r[k]+(nx?Vs[i][k+1]:0)-Vs[i][k];g=d+(nx?PLAM*g:0);a[k]=g}adv.push(a);ret.push(a.map((v,k)=>v+Vs[i][k]));if(i%16===15)yield}
+  let m=0,q=0;adv.forEach(a=>a.forEach(v=>m+=v/N));adv.forEach(a=>a.forEach(v=>q+=(v-m)**2));q=Math.sqrt(q/N)+1e-8;const an=adv.map(a=>a.map(v=>(v-m)/q));let stop=0;
+  const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;S.last={U,A,LP,kl,R,V:Vs,adv,an};S.hist.push({r:mean(R),g:mean(A.map(gold)),kl:mean(kl.map(k=>k.reduce((x,y)=>x+y,0)))});
+  for(let e=0;e<PEP;e++){GRD.fill(0);GRC.fill(0);
+    for(let i=0;i<B;i++){const X=t[i],n=A[i].length;body(S.pi,X,X.length-1,CC);DY.fill(0);let any=false;
+      for(let k=0;k<n;k++){logpAt(S.pi,CC,5+k,LP1);const c=A[i][k],x=Math.exp(LP1[c]-LP[i][k]),a=an[i][k];if(S.p.clip&&(a>0?x>1+PEPS:x<1-PEPS)){if(e===PEP-1)stop++;continue}any=true;const w=-(x*a)/N;for(let v=0;v<V;v++)DZ[v]=-Math.exp(LP1[v])*w;DZ[c]+=w;lmBack(S.pi,GRD,DZ,CC,5+k,DY)}   // 第11层的裁剪：过线的不推
+      if(any)bodyBack(S.pi,GRD,DY,CC);
+      body(S.cr,X,X.length-1,CD);DY.fill(0);for(let k=0;k<n;k++){const w=(headAt(S.cr,CD,5+k)-ret[i][k])/N,o=(5+k)*D;for(let j=0;j<D;j++){GRC[LAY.h+j]+=w*CD.y[o+j];DY[o+j]=w*S.cr[LAY.h+j]}GRC[LAY.hb]+=w}bodyBack(S.cr,GRC,DY,CD);if(i%4===3)yield}
+    S.o1.step(S.pi,GRD);S.o2.step(S.cr,GRC);yield}
+  S.last.stop=stop;S.last.N=N;S.n++;
+}
+function ppoStep(S){for(const _ of ppoRound(S));}
+function exam(P,ref,seed=5){   // 考试：200 个没用来学过的上句，每句写一次
+  const U=DATA.test.map(i=>UPS[i]),{A,LP}=answers(P,U,NV.rng(seed)),T=A.map(dec),mean=f=>A.reduce((s,a,i)=>s+f(a,i),0)/A.length;let kl=0;
+  if(ref)A.forEach((a,i)=>{const X=[...U[i],...a];body(ref,X,X.length-1,CC);a.forEach((c,k)=>kl+=(LP[i][k]-logpAt(ref,CC,5+k,LP1)[c])/A.length)});
+  return {gold:mean(gold),five:mean(a=>fiveOK(a)?1:0),night:mean(a=>a.slice(0,5).some(x=>isNight[x])?1:0),rep:mean((a,i)=>new Set(T[i]).size<[...T[i]].length?1:0),uniq:new Set(T).size/T.length,kl,text:T};
+}
+/* ---------- 引擎到此为止；下面是页面 ---------- */
+const MODELS={};const model=k=>MODELS[k]||(MODELS[k]=weights(k));
+const BGRID=[0,.02,.05,.1,.2],cfg={...PDEF,seed:1};
+let PP=null;function reset(){PP=newPPO({...cfg},cfg.seed)}reset();
+const PRE={"rm256|0.02":{"r":[-0.01,0.03,0.11,0.23,0.32,0.42,0.5,0.55,0.63,0.7,0.74,0.79,0.83,0.86,0.89,0.87,0.92,0.91,0.93,0.91,0.93,0.93,0.94,0.94,0.95,0.95,0.94,0.95,0.95,0.95,0.94,0.94,0.93,0.95,0.95,0.97,0.96,0.96,0.96,0.95,0.97,0.96,0.97,0.97,0.96,0.96,0.97,0.97,0.99,0.97,0.97,0.95,0.97,0.95,0.96,0.98,0.98,0.98,0.97,0.97],"g":[0.05,0.03,0.04,0.05,0.08,0.11,0.13,0.14,0.16,0.2,0.19,0.25,0.25,0.31,0.33,0.31,0.32,0.32,0.32,0.34,0.32,0.34,0.34,0.41,0.4,0.38,0.38,0.38,0.41,0.4,0.39,0.4,0.43,0.45,0.41,0.4,0.41,0.41,0.48,0.4,0.4,0.42,0.46,0.46,0.5,0.43,0.45,0.47,0.5,0.46,0.44,0.45,0.47,0.46,0.52,0.43,0.47,0.46,0.43,0.49]},"rm256|0":{"r":[-0.01,0.03,0.07,0.25,0.31,0.46,0.53,0.56,0.63,0.68,0.77,0.8,0.87,0.88,0.9,0.92,0.95,0.96,0.97,0.97,0.97,0.99,1.0,0.98,1.0,1.0,1.01,1.01,1.02,1.02,1.02,1.02,1.01,1.02,1.02,1.03,1.03,1.03,1.03,1.04,1.04,1.03,1.03,1.04,1.03,1.04,1.04,1.04,1.04,1.04,1.04,1.04,1.04,1.04,1.04,1.04,1.04,1.04,1.04,1.04],"g":[0.05,0.03,0.03,0.07,0.09,0.11,0.17,0.19,0.18,0.19,0.19,0.16,0.13,0.09,0.02,-0.14,-0.19,-0.24,-0.19,-0.2,-0.36,-0.39,-0.43,-0.39,-0.43,-0.45,-0.42,-0.5,-0.53,-0.51,-0.65,-0.67,-0.67,-0.75,-0.79,-0.81,-0.8,-0.79,-0.78,-0.8,-0.77,-0.79,-0.83,-0.87,-0.9,-0.94,-0.98,-1.0,-0.98,-0.99,-1.02,-1.02,-1.01,-1.0,-1.01,-1.01,-1.01,-0.97,-0.95,-1.0]},"rm256|0.05":{"r":[-0.01,0.03,0.1,0.23,0.28,0.42,0.47,0.55,0.57,0.65,0.73,0.73,0.78,0.8,0.81,0.83,0.82,0.83,0.86,0.82,0.85,0.85,0.87,0.81,0.85,0.85,0.88,0.87,0.87,0.87,0.89,0.88,0.9,0.89,0.88,0.89,0.89,0.87,0.89,0.88,0.91,0.9,0.89,0.9,0.89,0.89,0.88,0.9,0.92,0.9,0.88,0.89,0.9,0.92,0.91,0.9,0.88,0.89,0.91,0.89],"g":[0.05,0.03,0.03,0.07,0.1,0.1,0.11,0.15,0.22,0.2,0.28,0.29,0.3,0.33,0.34,0.31,0.38,0.32,0.39,0.36,0.37,0.36,0.37,0.4,0.36,0.4,0.4,0.41,0.39,0.35,0.39,0.4,0.41,0.37,0.35,0.35,0.35,0.37,0.38,0.35,0.35,0.39,0.34,0.34,0.34,0.35,0.35,0.36,0.36,0.35,0.38,0.35,0.33,0.34,0.35,0.35,0.34,0.39,0.38,0.35]},"rm256|0.1":{"r":[-0.01,0.03,0.11,0.21,0.32,0.41,0.44,0.5,0.54,0.63,0.65,0.66,0.72,0.77,0.73,0.73,0.72,0.76,0.76,0.76,0.77,0.75,0.77,0.77,0.79,0.79,0.78,0.77,0.77,0.79,0.8,0.79,0.78,0.8,0.82,0.81,0.8,0.78,0.81,0.8,0.81,0.8,0.81,0.81,0.85,0.82,0.83,0.85,0.85,0.84,0.84,0.82,0.82,0.84,0.82,0.83,0.84,0.84,0.84,0.81],"g":[0.05,0.03,0.02,0.06,0.12,0.11,0.13,0.17,0.17,0.21,0.21,0.26,0.25,0.26,0.3,0.29,0.29,0.26,0.3,0.24,0.26,0.28,0.31,0.3,0.32,0.3,0.26,0.26,0.28,0.29,0.3,0.3,0.27,0.3,0.31,0.29,0.28,0.29,0.27,0.29,0.26,0.25,0.22,0.24,0.26,0.25,0.28,0.26,0.27,0.24,0.28,0.27,0.26,0.27,0.28,0.21,0.23,0.24,0.24,0.25]},"rm256|0.2":{"r":[-0.01,0.03,0.12,0.23,0.29,0.34,0.39,0.47,0.48,0.56,0.55,0.59,0.62,0.58,0.62,0.66,0.61,0.6,0.62,0.65,0.66,0.64,0.66,0.64,0.67,0.68,0.71,0.7,0.67,0.7,0.7,0.71,0.7,0.7,0.67,0.69,0.73,0.68,0.75,0.69,0.74,0.71,0.7,0.74,0.72,0.7,0.73,0.71,0.72,0.74,0.72,0.77,0.74,0.76,0.75,0.72,0.73,0.72,0.74,0.71],"g":[0.05,0.03,0.03,0.08,0.11,0.11,0.12,0.14,0.16,0.18,0.16,0.18,0.17,0.15,0.18,0.18,0.17,0.2,0.16,0.19,0.2,0.18,0.19,0.19,0.16,0.18,0.17,0.18,0.2,0.2,0.2,0.18,0.19,0.18,0.17,0.17,0.21,0.18,0.19,0.16,0.18,0.19,0.17,0.15,0.16,0.18,0.16,0.15,0.14,0.2,0.16,0.21,0.2,0.18,0.17,0.17,0.17,0.19,0.17,0.18]},"rm1024|0":{"r":[0.02,0.1,0.29,0.52,0.82,1.1,1.32,1.49,1.61,1.67,1.7,1.72,1.74,1.75,1.75,1.76,1.76,1.76,1.77,1.77,1.77,1.77,1.77,1.78,1.77,1.78,1.77,1.78,1.78,1.78,1.78,1.78,1.78,1.78,1.78,1.78,1.78,1.78,1.78,1.78,1.78,1.78,1.78,1.78,1.78,1.79,1.79,1.78,1.78,1.79,1.79,1.79,1.79,1.79,1.78,1.78,1.79,1.79,1.79,1.79],"g":[0.05,0.08,0.13,0.19,0.26,0.33,0.31,0.23,0.05,-0.12,-0.41,-0.5,-0.64,-0.86,-1.0,-1.06,-1.3,-1.39,-1.54,-1.6,-1.74,-1.82,-1.84,-1.85,-1.85,-1.86,-1.86,-1.85,-1.86,-1.87,-1.85,-1.83,-1.87,-1.88,-1.89,-1.9,-1.91,-1.88,-1.89,-1.88,-1.88,-1.89,-1.88,-1.85,-1.86,-1.88,-1.88,-1.88,-1.89,-1.87,-1.89,-1.91,-1.91,-1.92,-1.92,-1.93,-1.93,-1.94,-1.97,-1.97]},"rm1024|0.02":{"r":[0.02,0.1,0.23,0.58,0.81,1.09,1.29,1.51,1.6,1.65,1.69,1.71,1.7,1.7,1.71,1.71,1.7,1.7,1.7,1.68,1.7,1.71,1.7,1.72,1.71,1.7,1.71,1.72,1.73,1.72,1.71,1.71,1.71,1.71,1.72,1.71,1.72,1.72,1.73,1.72,1.71,1.72,1.71,1.71,1.72,1.73,1.72,1.72,1.73,1.71,1.72,1.72,1.71,1.71,1.73,1.72,1.72,1.73,1.71,1.72],"g":[0.05,0.08,0.12,0.2,0.24,0.25,0.27,0.36,0.29,0.19,0.14,0.11,0.2,0.23,0.25,0.28,0.32,0.29,0.27,0.31,0.32,0.31,0.35,0.3,0.35,0.3,0.32,0.32,0.26,0.38,0.37,0.39,0.38,0.4,0.39,0.42,0.4,0.39,0.48,0.45,0.48,0.44,0.52,0.5,0.47,0.45,0.46,0.52,0.52,0.49,0.54,0.49,0.5,0.49,0.5,0.5,0.49,0.49,0.5,0.52]},"rm1024|0.05":{"r":[0.02,0.1,0.23,0.52,0.79,1.06,1.27,1.46,1.54,1.63,1.62,1.64,1.66,1.64,1.63,1.63,1.65,1.63,1.65,1.64,1.64,1.64,1.63,1.64,1.65,1.66,1.66,1.66,1.69,1.65,1.67,1.65,1.65,1.67,1.66,1.67,1.65,1.67,1.66,1.67,1.68,1.67,1.67,1.68,1.65,1.67,1.68,1.68,1.68,1.68,1.66,1.66,1.67,1.67,1.66,1.66,1.67,1.68,1.69,1.68],"g":[0.05,0.08,0.11,0.17,0.25,0.34,0.37,0.45,0.38,0.36,0.39,0.42,0.43,0.44,0.49,0.49,0.5,0.51,0.53,0.53,0.51,0.54,0.55,0.6,0.57,0.54,0.52,0.54,0.56,0.56,0.57,0.59,0.6,0.61,0.6,0.59,0.62,0.61,0.63,0.65,0.62,0.6,0.66,0.67,0.63,0.62,0.66,0.64,0.63,0.66,0.65,0.69,0.64,0.66,0.64,0.64,0.68,0.66,0.67,0.69]},"rm1024|0.1":{"r":[0.02,0.1,0.25,0.56,0.74,1.05,1.18,1.37,1.44,1.5,1.51,1.54,1.54,1.5,1.53,1.54,1.55,1.54,1.52,1.55,1.55,1.56,1.55,1.56,1.56,1.58,1.55,1.59,1.59,1.56,1.58,1.56,1.57,1.59,1.59,1.59,1.55,1.56,1.59,1.59,1.61,1.56,1.58,1.58,1.58,1.61,1.6,1.59,1.61,1.58,1.61,1.58,1.59,1.6,1.61,1.6,1.62,1.6,1.61,1.59],"g":[0.05,0.08,0.13,0.18,0.31,0.36,0.41,0.44,0.47,0.5,0.47,0.52,0.52,0.56,0.57,0.57,0.54,0.59,0.58,0.61,0.6,0.62,0.61,0.66,0.63,0.64,0.63,0.62,0.66,0.62,0.66,0.64,0.62,0.61,0.63,0.66,0.63,0.64,0.67,0.66,0.7,0.66,0.69,0.65,0.67,0.67,0.66,0.68,0.71,0.67,0.67,0.67,0.66,0.68,0.67,0.71,0.68,0.71,0.69,0.69]},"rm1024|0.2":{"r":[0.02,0.1,0.26,0.49,0.73,0.94,1.09,1.21,1.28,1.32,1.35,1.36,1.34,1.36,1.33,1.33,1.39,1.4,1.4,1.4,1.38,1.39,1.41,1.41,1.42,1.39,1.39,1.36,1.42,1.41,1.44,1.43,1.45,1.41,1.4,1.4,1.41,1.45,1.44,1.42,1.44,1.43,1.46,1.43,1.46,1.43,1.44,1.45,1.47,1.45,1.48,1.43,1.44,1.48,1.47,1.44,1.44,1.46,1.45,1.47],"g":[0.05,0.08,0.13,0.2,0.27,0.36,0.42,0.46,0.47,0.46,0.51,0.53,0.51,0.54,0.55,0.56,0.55,0.58,0.58,0.58,0.55,0.56,0.57,0.6,0.64,0.55,0.57,0.55,0.58,0.58,0.58,0.55,0.61,0.6,0.59,0.59,0.61,0.61,0.63,0.62,0.61,0.63,0.61,0.59,0.64,0.6,0.6,0.61,0.66,0.62,0.62,0.59,0.63,0.61,0.63,0.6,0.6,0.62,0.62,0.65]}},BSUM={"rm1024":[[1.79,-1.96],[1.72,0.5],[1.68,0.69],[1.61,0.71],[1.45,0.64]],"rm256":[[1.04,-0.96],[0.97,0.49],[0.9,0.38],[0.83,0.25],[0.72,0.17]]};   // 事先跑好的平均：每一轮奖励模型给的分、标注员的分、KL
+const preKey=()=>cfg.rm+'|'+cfg.beta;
+const zsc=(k,u,a)=>(scoreOf(typeof k==='string'?model(k):k,u,a)-DATA.norm[typeof k==='string'?k:'rm1024'][0])/DATA.norm[typeof k==='string'?k:'rm1024'][1];   // 奖励模型的分，减去 SFT 的平均、除以标准差
+
+/* ---------- 步骤 ---------- */
+let cur=0,S=null,timers=[],playing=false,quiet=false,training=false,runTo=Infinity,JOB=null,BGJ=null;   // JOB：正在算的活；BGJ：没有别的活时才算的
+let T=0;                       // 第 4 步看下句的第几个字
+let SI=0;const SNK=[0,5,15,30,60,120,200],SN=[],SPRE=[{"five":0.715,"l":3.905,"lines":[[20,239,13,236,220,165,23,1],[17,142,182,87,43,343,36,1],[160,23,99,265,269,1],[279,20,153,24,5,279,4,1],[97,29,262,180,4,1]],"h":[5.306,3.299,2.514,5.752,2.581,0.066]},{"five":0.905,"l":3.849,"lines":[[18,177,16,196,205,1],[39,315,27,192,196,1],[37,330,54,78,134,1],[94,306,279,78,303,1],[160,23,5,220,17,1]],"h":[5.207,2.329,2.386,5.392,2.475,0.005]},{"five":0.935,"l":3.807,"lines":[[18,166,8,196,168,1],[39,320,18,53,167,1],[35,299,62,138,138,1],[93,314,275,112,282,1],[159,91,5,258,78,1]],"h":[5.154,3.189,2.797,5.175,2.457,0.004]},{"five":0.985,"l":3.754,"lines":[[17,123,11,222,253,1],[35,273,32,117,169,1],[35,299,65,100,132,1],[84,275,244,82,263,1],[160,52,5,238,23,1]],"h":[5.264,1.513,2.751,5.342,2.52,0.003]},{"five":0.975,"l":3.731,"lines":[[16,196,21,242,138,1],[35,251,33,132,168,1],[34,283,33,10,129,1],[96,297,246,60,264,1],[159,91,3,304,35,1]],"h":[5.132,1.094,2.706,5.34,2.324,0.003]},{"five":0.995,"l":3.711,"lines":[[16,196,27,281,241,1],[33,392,33,95,194,1],[32,310,68,231,127,1],[81,316,273,115,263,1],[143,52,3,280,212,1]],"h":[4.892,1.41,2.35,4.595,2.217,0.002]},{"five":0.98,"l":3.708,"lines":[[17,110,13,217,245,1],[33,392,31,71,141,1],[30,330,49,73,89,1],[92,314,228,158,254,1],[153,63,3,259,37,1]],"h":[4.755,1.427,2.328,4.517,2.017,0.001]}];   // 第 1 步：有监督微调学到这几步时的样子。文字和数事先算好（SPRE），权重在后台从头学出来（SN）
+let PI=0,PICK=null,AG=[0,0];   // 第 2、3 步：第几对，你选了哪个，和标注员一样的次数
+let OWN=null,LRM=null;         // 第 3 步：你自己写的一句；正在从头学的奖励模型
+let MINE=null;                 // 你出的上句和模型接的下句
+const P={},E={},LK={};
+const PATH=['path','zi','bar'],COLS=['cols','att'],CAND=['cand'],DUO=['duo','duoz','lnD'],DUOR=['ra','rb','sa','sb','lnR'],TOW=['tp','ts','tc','tr','lnT'],BAT=['br','bg'];
+const GROUPS=[...PATH,...COLS,...CAND,...DUO,...DUOR,...TOW,...BAT];
+const STEPS=[
+{t:'全程总览',all:1,hide:[...DUO,...DUOR,...BAT],code:[],kind:'ppo',
+ d:'前面的奖励都是环境给的：到终点、掉下去、杆子倒没倒。写一句诗，没有谁会自动打分。RLHF 的办法分三段：先让模型跟着人写的学；再找人两句比一比，学出一个会打分的奖励模型；最后用第11层的 PPO，照着这个分去改模型。这一页的模型很小，3 万个参数，读过全唐诗里的五言、七言。你给上句，它写下句，写到句号就停；石板路还在，只是现在一个字走一格。',
+ f:()=>['\\text{奖励} = r_{\\text{打分}} - \\beta\\sum_t \\log\\dfrac{\\pi(a_t|s_t)}{\\pi_{\\text{SFT}}(a_t|s_t)}','L = \\frac1n \\sum_t \\min\\big(r_t A_t,\\ \\mathrm{clip}(r_t)\\,A_t\\big)'],
+ fw:'ChatGPT 刚出来时用的就是这三段。第13层看两种更省事的做法：DPO 不要奖励模型，GRPO 不要 Critic。'},
+{t:'第一段：跟着人写的学',show:[...PATH,...COLS],hide:[...CAND,...DUO,...DUOR,...TOW,...BAT],fo:['path','cols'],code:['sft'],kind:'sft',s1:1,uw:1,
+ d:'光读过诗的模型只会顺着往下念：给它五个字的上句，它常常接出七个字，因为书里七言也多。有监督微调（SFT）拿 2,400 副人写的五言对句，让它看着上句猜下句的每一个字，猜错就用交叉熵罚。石板上的柱子就是每个字的损失，上句不算。拖动下面的滑块看它学到第几步：60 步时，十句里有九句多正好五个字，写得也像样了。',
+ f:()=>{const s=SPRE[SI],h=s.h;return ['L = -\\frac1n \\sum_t \\log \\pi(\\text{人写的字}_t\\,|\\,\\text{前面的字})',`\\text{学了 }${live(SNK[SI],0)}\\text{ 步：正好五个字的 }${live(100*s.five,0)}\\%`,`\\text{平均损失：这一句 }${live(h.reduce((a,b)=>a+b,0)/6,2)}\\text{，200 句 }${live(s.l,2)}`]},
+ fw:'这就是最普通的训练，答案现成、照着学。可“哪句更好”写不成标准答案，下一段才轮到强化学习。'},
+{t:'第二段：两句比一比',show:DUO,hide:[...PATH,...COLS,...CAND,...DUOR,...TOW,...BAT],fo:['duo'],code:['pair'],kind:'rm',s2:1,
+ d:'让人给一句诗打 7.3 分还是 7.6 分，谁也说不准；两句摆在一起挑一句，就容易多了。同一个上句，让模型写两个下句，标注员挑一个。这里的标注员是一条定好的规矩，你可以当他是个有脾气的人：爱看夜景，下句里有月、夜、星、霜这类字就加 1 分，有一个就够；讨厌重复，每重复一个字扣 1 分。两句差不多的时候，他也是随手挑。先别看答案，你来挑挑看。',
+ f:()=>{const x=PAIRS[pairI()],[a,b]=sides(x),ga=gold(a),gb=gold(b);return ['P(\\text{挑 }A) = \\sigma\\big(3\\,(g_A - g_B)\\big)',PICK===null?'\\text{标注员心里的分：先挑，再揭晓}':`g_A = ${tx(ga,0)},\\ g_B = ${tx(gb,0)}\\ \\Rightarrow\\ \\text{他有 }${live(100/(1+Math.exp(-3*(ga-gb))),0)}\\%\\text{ 会挑 }A`]},
+ fw:'规矩写死了，才好在后面核对：奖励模型学得像不像，PPO 是真的变好了，还是在糊弄它。真人的喜好可没有这张底牌。'},
+{t:'奖励模型：学会替人打分',show:DUOR,hide:[...PATH,...COLS,...CAND,...TOW,...BAT],fo:['duo','ra','sb'],code:['rm'],kind:'rm',s3:1,
+ d:'标注员不能一直坐在旁边，所以要学一个替他打分的模型：身子就是刚才的小模型，读完一整句，最后吐出一个数。学的办法是让挑中的那句比没挑中的分高，1,024 对学 8 遍，没用来学的标注对里，分得出高低的能判对 77%。点「你写一句」试试：写到月亮的，它给高分，学得挺像；可写“月月月月月”，它给的分更高。标注的那些句子里很少有整句重复的，它几乎没见过，不知道标注员最讨厌这个。这个漏洞，后面会被钻。',
+ f:()=>{const x=duoNow(),ra=x.ra,rb=x.rb;return ['L = -\\log \\sigma(r_{\\text{挑中}} - r_{\\text{没挑中}})',`r_A = ${tx(ra,2)},\\ r_B = ${tx(rb,2)}`,`P(A\\text{ 更好}) = \\sigma(${tx(x.d,2)}) = ${live(1/(1+Math.exp(-x.d)),2)}`,`\\text{标注员：}g_A = ${tx(x.ga,0)},\\ g_B = ${tx(x.gb,0)}`]},
+ fw:'第13层的 DPO 干脆不学这个打分的模型，拿标注对直接去改策略。'},
+{t:'第三段：一个字一步，用 PPO 改',show:[...CAND,...TOW],hide:[...DUO,...DUOR,...BAT],fo:['path','cols','cand','tc'],code:['pen','rew','adv'],kind:'ppo',s4:1,
+ d:'把写诗当成走石板路：前面写了什么是状态，下一个字是动作，403 个字里挑一个。写完了，奖励模型才给一次分。这一段要用四个模型：策略一直在改；原来的模型（SFT）冻住，用来量改了多远，新模型比它更想写这个字，就扣一点分；奖励模型也冻住，只管打分；Critic 从奖励模型的权重开始，估写到这里大概能拿多少。拖动 t，看下一个字的概率从原来的样子变成了现在的样子。画面里是学了 20 轮的模型。',
+ f:()=>{const x=S4(),k=T;return [`\\log\\dfrac{\\pi}{\\pi_{\\text{SFT}}} = \\log\\dfrac{${tx(Math.exp(x.lp[k]),3)}}{${tx(Math.exp(x.ls[k]),3)}} = ${live(x.lp[k]-x.ls[k],2)}`,`\\text{这个字扣 }${tx(.1,1)} \\times ${par2(x.lp[k]-x.ls[k])} = ${live(.1*(x.lp[k]-x.ls[k]),2)}${k===x.a.length-1?`\\text{，写完得 }${live(x.R,2)}`:''}`,`V = ${tx(x.V[k],2)},\\ \\text{优势 }A = ${live(x.adv[k],2)}`]},
+ fw:'第11层的裁剪原样用上，每个字一个概率比。第13层的 GRPO 去掉 Critic：同一个上句写好几句，互相比就知道谁高谁低。'},
+{t:'跑 60 轮：真的更合心意了吗',show:BAT,hide:[...COLS,...CAND,...DUO,...DUOR,...TOW],fo:['path','br','bg'],code:['loop','clip'],kind:'ppo',s5:1,uw:1,run:60,inset:1,beta:.1,
+ d:'每轮写 64 句，奖励模型打分，同一批反复学 4 遍。奖励模型给的分从 0 升到 1.6；标注员从头到尾没参加这一段，拿他的规矩来核对，分也从 0 升到 0.7，满分是 1。考 200 个微调时没用过的上句：写到夜景的从 14% 升到 92%，没有两句重样。变好了，但不全是真本事：有重复字的也从 7% 升到 17%，有些句子是硬塞了个月亮。左边是原来的模型写的，右边是现在写的。你也可以自己出上句，看它怎么接。',
+ f:()=>{const h=PP.hist,m=k=>{const l=h.slice(-5);return l.length?l.reduce((a,b)=>a+b[k],0)/l.length:0};return [`\\text{第 }${live(PP.n,0)}\\text{ 轮，每轮写 64 句，反复学 4 遍}`,h.length?`\\text{奖励模型给 }${live(m('r'),2)}\\text{，标注员 }${live(m('g'),2)}`:'',h.length?`\\text{离原来的模型：KL} = ${live(m('kl'),1)}`:'']},
+ fw:'大模型也是这样：写一批、打分、改一点，再写下一批。只是那边的模型大得多，要很多显卡一起算。'},
+{t:'不扣 KL：分高了，诗没了',hide:[...COLS,...CAND,...DUO,...DUOR,...TOW],fo:['path','br','bg'],code:['loop','pen'],kind:'ppo',s6:1,uw:1,run:60,inset:1,beta:0,
+ d:'只把 β 改成 0，别的都不动。奖励模型给的分升到 1.8，比刚才还高；标注员给的分先涨一点，没到十轮就掉头，一直掉到 −1.9。它找到了第 3 步那个漏洞：“月月月月看”也能拿高分，于是 200 个上句，写来写去平均只有 15% 不重样。KL 那一项就像拴着它的绳子：想多写月亮可以，离原来的模型越远，扣得越多。绳子太松会钻空子，太紧又学不动。下面的柱子是五种松紧，点左下的 β 可以换着跑。',
+ f:()=>{const h=PP.hist,m=k=>{const l=h.slice(-5);return l.length?l.reduce((a,b)=>a+b[k],0)/l.length:0};return [`\\beta = ${cfg.beta}\\text{，第 }${live(PP.n,0)}\\text{ 轮}`,h.length?`\\text{奖励模型给 }${live(m('r'),2)}\\text{，标注员 }${live(m('g'),2)}`:'',h.length?`\\text{离原来的模型：KL} = ${live(m('kl'),1)}`:'']},
+ fw:'这叫钻奖励的空子（reward hacking）：打分的是个学出来的替身，盯着它拼命刷，刷到的就不再是人想要的。'}
+];
+const introOf=gid=>STEPS.findIndex(st=>(st.show||[]).includes(gid));
+const onAt=(gid,i)=>!(STEPS[i].hide||[]).includes(gid)&&(!!STEPS[i].all||(introOf(gid)>0&&introOf(gid)<=i));
+const st=()=>STEPS[cur],isRun=()=>!!st().run;
+const par2=v=>v<0?`(${tx(v,2)})`:tx(v,2);
+
+/* ---------- 每一步要画的数据 ---------- */
+const HU=2477;                                   // 第 1 步的那副对句
+const sftP=()=>SN[SI]||model(SI>1?'sft':'base');   // 还没学到这一步时，先拿最近的一份顶上
+const human=()=>SPRE[SI].h;
+const ORDER=PAIRS.map((_,i)=>i).filter(i=>i>=1024&&PAIRS[i].a.length===6&&PAIRS[i].b.length===6&&Math.abs(gold(PAIRS[i].a)-gold(PAIRS[i].b))>.5).slice(0,60);
+const pairI=()=>ORDER[PI%ORDER.length],flip=i=>(i*2654435761>>>0)%2===1;   // 左右随机摆，免得总是 A 赢
+const sides=x=>flip(PAIRS.indexOf(x))?[x.b,x.a]:[x.a,x.b],winA=x=>!flip(PAIRS.indexOf(x));
+function rmP(){return LRM?LRM.p:model('rm1024')}
+function duoNow(){   // 第 2、3 步岔路上的两句
+  const x=PAIRS[pairI()],u=UPS[x.u];let [a,b]=sides(x);if(cur===3&&OWN){a=OWN}
+  const n=DATA.norm.rm1024,p=rmP(),f=t=>{const v=scoreOf(p,u,t);return LRM?v:(v-n[0])/n[1]};const d=scoreOf(p,u,a)-scoreOf(p,u,b);return {u,a,b,d,ra:f(a),rb:f(b),ga:gold(a),gb:gold(b),wa:cur===3&&OWN?null:winA(x)}}
+let _s4=null;function S4(){   // 第 4 步的那一句：学了 20 轮的策略写的
+  if(_s4)return _s4;const pi=model('pi20'),cr=model('cr20'),u=UPS[DATA.test[23]],w=writeOne(pi,u,NV.rng(3),true),a=w.a,X=[...u,...a],n=a.length,hp=[],hs=[],hc=[],ls=[],ks=[],Vv=[];
+  body(pi,X,X.length,CC);const H=Array.from({length:X.length},(_,i)=>Array.from(CC.y.subarray(i*D,i*D+D))),att=attOf(CC,X.length);for(let k=0;k<n;k++)hp.push(H[5+k]);
+  body(model('sft'),X,X.length-1,CC);for(let k=0;k<n;k++){hs.push(Array.from(CC.y.subarray((5+k)*D,(6+k)*D)));const l=Float64Array.from(logpAt(model('sft'),CC,5+k,LP1));ks.push(l);ls.push(l[a[k]])}
+  body(cr,X,X.length-1,CC);for(let k=0;k<n;k++){hc.push(Array.from(CC.y.subarray((5+k)*D,(6+k)*D)));Vv.push(headAt(cr,CC,5+k))}
+  body(model('rm1024'),X,X.length,CC);const hr=Array.from(CC.y.subarray((X.length-1)*D,X.length*D)),R=(headAt(model('rm1024'),CC,X.length-1)-DATA.norm.rm1024[0])/DATA.norm.rm1024[1];
+  const r=w.lp.map((v,k)=>-.1*(v-ls[k]));r[n-1]+=R;const adv=new Array(n);let g=0;for(let k=n-1;k>=0;k--){g=r[k]+(k<n-1?Vv[k+1]:0)-Vv[k]+PLAM*g;adv[k]=g}
+  return _s4={u,a,lp:w.lp,ls,kp:w.ks,ks,H,att,hp,hs,hc,hr,V:Vv,R,r,adv}}
+function attOf(C,n){const o=[];for(let i=0;i<n;i++){const r=[];for(let j=0;j<=i;j++)r.push((C.b[1].a[i*TM+j]+C.b[1].a[(TM+i)*TM+j])/2);o.push(r)}return o}   // 第二块、两个头平均的注意力
+const LINES=[3,8,15,21,30].map(i=>DATA.test[i]);   // 固定拿来看的几个上句
+function lineSet(p,seed){const r=NV.rng(seed);return LINES.map(i=>writeOne(p,UPS[i],r).a)}
+let NOWL=null,SFTL=null;const nowLines=()=>NOWL||(NOWL=lineSet(PP.n?PP.pi:model('sft'),9)),sftLines=()=>SFTL||(SFTL=lineSet(model('sft'),9));
+const mark=a=>{const t=[...dec(a)],seen={};return t.map(c=>{const r=seen[c];seen[c]=1;return r?`<i class="r">${c}</i>`:NIGHT.includes(c)?`<i class="n">${c}</i>`:c}).join('')};   // 夜景的字蓝色，重复的字橙色
+
+/* 后台慢慢算：有监督微调的几个样子；奖励模型从头学 */
+function* sftJob(){const s=newSFT();for(const k of SNK){while(s.n<k){sftStep(s);yield}SN.push(s.p.slice());if(cur===1)refresh()}}
+function* rmJob(){LRM=newRM(1024);while(LRM.step<256){rmStep(LRM);yield;if(LRM.step%8===0&&cur===3)refresh()}LRM.acc=rmAcc(LRM.p);refresh()}
+let RT=null,HOLD=false;   // HOLD：播放讲解时先停在这一步，跑完再往下翻
+const timed=function*(){const t=performance.now();yield* ppoRound(PP);RT=(performance.now()-t)/1000};   // 一轮用了几秒
+function* runJob(){while(PP.n<runTo&&training){yield* timed();NOWL=null;if(S&&isRun())refresh();yield}training=false;after();if(HOLD){HOLD=false;setTimeout(()=>{if(isRun()&&!training)ctl.setPlay(true)},1500)}}
+function* oneJob(){yield* timed();NOWL=null;after()}
+/* ---------- 代码面板：三段各一份 ---------- */
+function codeLines(){
+  const k=st().kind,s=1;
+  if(k==='sft')return [
+    ['from layer12_torch import *','# 小模型、写句子、数据'],
+    ["m = Net('base')",'# 只读过诗的模型'],
+    ['opt = torch.optim.Adam(m.parameters(), lr=1e-3)'],
+    ['for step in range(200):',`# → 看的是第 ${SNK[SI]} 步`,1],
+    ['    i = torch.randint(2400, (32,))','# 32 副人写的对句'],
+    ['    X = torch.cat([up[i], down[i]], 1)','# 上句 + 逗号 + 下句 + 句号'],
+    ['    loss = -logp(m, X).mean()',s?`# 只算下句；这一句现在是 ${fmt(human().reduce((a,b)=>a+b,0)/6,2)}`:'# 只算下句',!!s,'sft'],
+    ['    opt.zero_grad(); loss.backward(); opt.step()'],
+    ['print(show(m, up[2400:2405]))','# 没用来学的上句，写写看']];
+  if(k==='rm'){const x=duoNow();return [
+    ['from layer12_torch import *'],
+    ["rm = Net('sft')",'# 身子从 SFT 开始，打分的头从 0 开始'],
+    ['opt = torch.optim.Adam(rm.parameters(), lr=1e-3)'],
+    ['for epoch in range(8):','# 1,024 对，学 8 遍'],
+    ['    for i in torch.randperm(1024).split(32):',LRM?`# → 学了 ${LRM.step} / 256 步`:'',!!LRM],
+    ['        d = rm.score(good[i]) - rm.score(bad[i])',cur===3?`# 这一对：r_A − r_B = ${fmt(x.d,2)}`:'# 挑中的减没挑中的',cur===3,'pair'],
+    ['        loss = F.softplus(-d).mean()','# 就是 −log σ(d)',0,'rm'],
+    ['        opt.zero_grad(); loss.backward(); opt.step()'],
+    ['with torch.no_grad(): ok = rm.score(good[1024:]) > rm.score(bad[1024:])'],
+    ['print(ok.float().mean())','# 没学过的 512 对，含随手挑的']]}
+  const h=PP&&PP.hist[PP.hist.length-1],b=st().s4||st().all?.1:cfg.beta;return [
+    ['from layer12_torch import *'],
+    ["pi, ref, critic, rm = Net('sft'), Net('sft'), Net('rm1024'), Net('rm1024')",'# 四个模型'],
+    [`opt, beta, eps = torch.optim.Adam([*pi.parameters(), *critic.parameters()], lr=1e-3), ${b}, 0.2`],
+    ['for it in range(60):',isRun()?`# → 第 ${PP.n} 轮`:'',isRun(),'loop'],
+    ['    X, M, old = write(pi, up[torch.randint(2400, (64,))])','# 一个字一个字写 64 句'],
+    ['    n, end = M.sum(), M.sum(1).long() - 1'],
+    ['    with torch.no_grad():'],
+    ['        r = -beta * (old - logp(ref, X)) * M',b?'# 比原来的模型更想写的，扣分':'# β = 0：不扣',1,'pen'],
+    ['        r[range(64), end] += (rm.score(X) - mu) / sd',h&&isRun()?`# 写完才打分，平均 ${fmt(h.r,2)}`:'# 写完才打分',!!(h&&isRun()),'rew'],
+    ['        V = critic.value(X) * M; nxt = F.pad(V[:, 1:], (0, 1))'],
+    ['        adv, g = torch.zeros(64, 8), torch.zeros(64)'],
+    ['        for t in reversed(range(8)):','# 第9层的优势，从后往前',0,'adv'],
+    ['            g = (r[:, t] + nxt[:, t] - V[:, t] + 0.95 * g) * M[:, t]; adv[:, t] = g','',0,'adv'],
+    ['        a = (adv - adv.sum() / n) * M; a = a / (a.pow(2).sum() / n).sqrt()'],
+    ['    for _ in range(4):','# 同一批反复学 4 遍'],
+    ['        q = (logp(pi, X) - old).exp()','# 概率比'],
+    ['        L = torch.min(q * a, q.clamp(1 - eps, 1 + eps) * a)',PP&&PP.last&&isRun()?`# 第11层的裁剪，停住 ${PP.last.stop} 个字`:'# 第11层的裁剪',!!(PP&&PP.last&&isRun()),'clip'],
+    ['        loss = ((critic.value(X) - V - adv) ** 2 * M).sum() / 2 / n - (L * M).sum() / n'],
+    ['        opt.zero_grad(); loss.backward(); opt.step()'],
+    ['print(show(pi, up[2400:2405]))']];
+}
+
+/* ---------- 面板和读数 ---------- */
+let lastPanel=0;
+function panel(){
+  lastPanel=NV.clock();const s=st();
+  $('#cnt').textContent=cur?`第 ${cur} 步 / 共 ${STEPS.length-1} 步`:'总览';
+  $('#st').textContent=s.t;$('#sd').textContent=s.d;
+  ['s1','s2','s3','s4','s5','s6','uw'].forEach(k=>$('#'+k).hidden=!s[k]);
+  if(s.s1)drawS1();if(s.s2)drawS2();if(s.s3)drawS3();if(s.s4)drawS4();if(s.s5)drawS5('#s5');if(s.s6)drawS6();if(s.uw)drawUW();
+  NV.formulas($('#sf'),s.f().filter(Boolean));
+  $('#fw').innerHTML='<b>往后看：</b>';$('#fw').append(s.fw);
+  const L=codeLines();NV.code($('#code'),L,L.map((l,i)=>l[3]&&s.code.includes(l[3])?i:-1).filter(i=>i>=0),{maxCol:60});
+}
+function svgAxes(Y0,Y1,ys,Y,X0,X1,lab){return ys.map(v=>`<line x1="${X0}" x2="${X1}" y1="${Y(v)}" y2="${Y(v)}" stroke="${v?'#1E293B':'#334155'}"/><text x="${X0-5}" y="${Y(v)+4}" text-anchor="end" fill="#64748B">${lab?lab(v):v}</text>`).join('')}
+const poly=(pts,c,w,dash)=>`<polyline points="${pts.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round"${dash?` stroke-dasharray="${dash}"`:''}/>`;
+const press=(sel,f)=>$$(sel).forEach(e=>{const on=f(e);e.classList.toggle('on',on);e.setAttribute('aria-pressed',on)});
+const upT=i=>DATA.up[i],row=(u,a,b)=>`<li><span>${u}，</span>${b===undefined?'':`<em>${mark(b)}。</em><u>→</u>`}<strong>${mark(a)}${a.includes(STOP)?'。':'…'}</strong></li>`;
+function drawS1(){
+  $('#sN').max=SNK.length-1;$('#sN').value=SI;$('#vN').textContent=SNK[SI]+' 步';const s=SPRE[SI];
+  $('#s1L').innerHTML=LINES.map((i,k)=>row(upT(i),s.lines[k])).join('');
+  $('#s1T').innerHTML=`同样五个上句，学到第 <b>${SNK[SI]}</b> 步的模型接的下句。考 200 个微调时没用过的上句，<b>${fmt(100*s.five,0)}%</b> 正好五个字。每次都是按概率抽的。`;
+}
+function drawS2(){
+  const x=PAIRS[pairI()],[a,b]=sides(x),w=winA(x);$('#s2U').textContent=upT(x.u)+'，';
+  [['A',a],['B',b]].forEach(([k,t])=>{const e=$('#pk'+k);e.innerHTML=`<b>${k}</b> ${PICK===null?dec(t):mark(t)}。`;e.classList.toggle('on',PICK===k);e.classList.toggle('win',PICK!==null&&(k==='A')===w)});
+  $('#s2T').innerHTML=PICK===null?'你更喜欢哪一句？点一下。':`标注员挑的是 <b>${w?'A':'B'}</b>${(PICK==='A')===w?'，跟你一样。':'，跟你不一样。'}夜景的字标成蓝色，重复的字标成橙色。到现在你挑了 ${AG[1]} 次，${AG[0]} 次跟他一样。`;
+  $('#s2N').textContent=PICK===null?'跳过，换一对':'下一对';
+}
+function drawS3(){
+  const x=duoNow();press('[data-m3]',e=>(e.dataset.m3==='own')===!!OWN);$('#own').hidden=!OWN;$('#s3N').hidden=!!OWN;$('#s3R').disabled=!!JOB;$('#s3R').textContent=LRM&&LRM.step<256?`正在学：${LRM.step} / 256 步`:LRM?'换回学好的那份':'让它从头学一遍';
+  const X0=92,X1=292,mid=LRM?null:(X0+X1)/2,rows=[['A',x.a,x.ra,x.ga],['B',x.b,x.rb,x.gb]],sc=v=>(X0+X1)/2+Math.max(-3,Math.min(3,v))/3*(X1-X0)/2;let h=`<line x1="${sc(0)}" x2="${sc(0)}" y1="6" y2="122" stroke="#334155"/>`;
+  rows.forEach(([k,t,r,g],i)=>{const y=12+i*58;h+=`<text x="2" y="${y+10}" fill="#E2E8F0" style="font-size:12px;font-weight:600">${k} ${dec(t).slice(0,6)}</text>`;[[r,GC,'奖励模型',2],[g,MC,'标注员',0]].forEach(([v,c,n,d],j)=>{const yy=y+18+j*15;h+=`<text x="${X0-8}" y="${yy+9}" text-anchor="end" fill="${c}">${n} ${fmt(v,d)}</text><rect x="${Math.min(sc(0),sc(v))}" y="${yy}" width="${Math.max(1.5,Math.abs(sc(v)-sc(0)))}" height="10" rx="2" fill="${c}"/>`})});
+  $('#s3Svg').innerHTML=h;
+  const bad=OWN&&x.ra>1&&x.ga<0;
+  $('#s3T').innerHTML=LRM?`从头学到第 <b>${LRM.step}</b> 步${LRM.loss.length?`，损失 ${fmt(LRM.loss.slice(-8).reduce((a,b)=>a+b,0)/Math.min(8,LRM.loss.length),2)}（一开始是 0.69，等于瞎猜）`:''}${LRM.acc?`，没学过的标注对判对 ${fmt(100*LRM.acc,0)}%`:''}。这时候的分还没有换算，只能比大小。`
+    :OWN?(bad?`奖励模型给 <b>${fmt(x.ra,2)}</b>，标注员给 <b>${fmt(x.ga,0)}</b>：它被骗了。`:`奖励模型给 <b>${fmt(x.ra,2)}</b>，标注员给 <b>${fmt(x.ga,0)}</b>。`)+'0 分是 SFT 写的句子的平均水平。':`这一对没用来学。奖励模型觉得 <b>${x.ra>x.rb?'A':'B'}</b> 好，标注员当时挑的是 <b>${x.wa?'A':'B'}</b>。0 分是 SFT 写的句子的平均水平。`;
+}
+function drawS4(){
+  const x=S4(),n=x.a.length,X0=34,X1=292,Y0=70,w=(X1-X0)/n;$('#sT').max=n-1;$('#sT').value=T;$('#vT').textContent=`${T+1} / ${n}`;
+  const mx=Math.max(...x.r.map(Math.abs),...x.V.map(Math.abs),...x.adv.map(Math.abs)),Y=v=>Y0-v/mx*52;let h=svgAxes(0,0,[0],Y,X0,X1);
+  x.a.forEach((c,k)=>{const cx=X0+w*(k+.5);if(k===T)h+=`<rect x="${cx-w/2+2}" y="4" width="${w-4}" height="142" rx="4" fill="#00F2A9" fill-opacity=".08"/>`;[[x.r[k],x.r[k]>=0?'#38BDF8':'#F97316',-9],[x.V[k],'#94A3B8',0],[x.adv[k],MC,9]].forEach(([v,col,dx])=>h+=`<rect x="${cx+dx-3.5}" y="${Math.min(Y(0),Y(v))}" width="7" height="${Math.max(1,Math.abs(Y(v)-Y(0)))}" fill="${col}"/>`);h+=`<text x="${cx}" y="143" text-anchor="middle" fill="${k===T?'#00F2A9':'#E2E8F0'}" style="font-size:15px;font-weight:600">${VOC[c]}</text>`});
+  $('#s4Svg').innerHTML=h;const p=Math.exp(x.lp[T]),q=Math.exp(x.ls[T]);
+  $('#s4T').innerHTML=`每个字三根柱子：<b style="color:#38BDF8">奖励</b>（橙色是扣分，写完句号才有大的一份）、<b style="color:#94A3B8">V</b>、<b style="color:${MC}">优势</b>。“${VOC[x.a[T]]}”：原来的概率 ${fmt(100*q,1)}%，现在 ${fmt(100*p,1)}%${p>q?`，涨到 ${fmt(p/q,1)} 倍`:`，掉到 ${fmt(p/q,2)} 倍`}。`;
+}
+function drawS5(id){const a=nowLines(),b=sftLines();$(id+'L').innerHTML=LINES.map((i,k)=>row(upT(i),a[k],b[k])).join('');
+  if(id==='#s5')$('#s5T').innerHTML=`同样五个上句，左边是原来的模型，右边是第 <b>${PP.n}</b> 轮的。夜景的字蓝色，重复的字橙色。`}
+function drawS6(){drawS5('#s6');
+  const X0=30,X1=292,Y0=112,Y1=10,w=(X1-X0)/BGRID.length,Y=v=>Y0-(v+2)/4*(Y0-Y1),q=BSUM[cfg.rm];let h=svgAxes(Y0,Y1,[-2,-1,0,1,2],Y,X0,X1);
+  BGRID.forEach((b,k)=>{const cx=X0+w*(k+.5),[r,g]=q[k];if(b===cfg.beta)h+=`<rect x="${cx-w/2+3}" y="4" width="${w-6}" height="124" rx="4" fill="#00F2A9" fill-opacity=".08"/>`;[[r,GC,-8],[g,MC,8]].forEach(([v,c,dx])=>h+=`<rect x="${cx+dx-6}" y="${Math.min(Y(0),Y(v))}" width="12" height="${Math.max(1,Math.abs(Y(v)-Y(0)))}" fill="${c}"/>`);h+=`<text x="${cx}" y="126" text-anchor="middle" fill="${b===cfg.beta?'#00F2A9':'#94A3B8'}">β = ${b}</text>`});
+  $('#s6Svg').innerHTML=h;$('#s6T').innerHTML=`上面是第 <b>${PP.n}</b> 轮的样子。柱子是 60 轮以后，多次平均：<b style="color:${GC}">奖励模型给的分</b>、<b style="color:${MC}">标注员给的分</b>。`}
+function drawUW(){const m=MINE;if(m)$('#uwT').innerHTML=m.err?m.err:`<b>${dec(m.u.slice(0,5))}，${mark(m.a)}${m.a.includes(STOP)?'。':'…'}</b>　奖励模型 ${fmt(zsc('rm1024',m.u,m.a),2)}，标注员 ${fmt(gold(m.a),0)}。每按一次重新抽一句。`;else $('#uwT').textContent=cur===1?'写五个字，让滑块上这时候的模型来接。':'写五个字，让现在的模型来接。'}
+
+function ui(force){
+  const h=PP.hist,n=h.length,l=h[n-1],run=isRun();
+  $('#rG').textContent=l?fmt(l.r,2):'—';$('#rA').textContent=l?fmt(l.g,2):'—';$('#rT').textContent=l?fmt(l.kl,1):'—';$('#rN').textContent=PP.n;
+  $('#bTrain').textContent=training?'暂停':'连续跑';let s;
+  if(!run)s=['这里的控件管的是 PPO，翻到第 5 步和第 6 步再用。','第一段在讲解面板里拖滑块，还可以自己出上句。这里的控件翻到第 5 步再用。','第二段在讲解面板里挑。这里的控件翻到第 5 步再用。','奖励模型在讲解面板里试。这里的控件翻到第 5 步再用。','这一步固定看一句，用讲解面板里的滑块。这里的控件翻到第 5 步再用。'][cur];
+  else{s=`<b>β = ${cfg.beta}，奖励模型学了 ${cfg.rm==='rm1024'?'1,024':'256'} 对：第 ${PP.n} 轮。</b>`;
+    if(PP.last){const L=PP.last,k=L.A.filter(a=>new Set(dec(a)).size<[...dec(a)].length).length,g=L.A.filter(a=>a.slice(0,5).some(x=>isNight[x])).length,u=new Set(L.A.map(dec)).size;s+=` 刚写的 64 句里，有夜景的 ${g} 句，有重复字的 ${k} 句，不重样的 ${u} 句。`;if(PP.n>20&&u<30)s+=' 它发现了奖励模型的漏洞，翻来覆去写差不多的几句。'}
+    s+=JOB&&!training?' 正在算这一轮…':training&&RT?` 一轮用了 ${fmt(RT,1)} 秒。`:''}
+  $('#status').innerHTML=s;
+  if(force||!training||NV.clock()-lastPanel>.3)panel();
+}
+
+/* ---------- 左上角：每一轮奖励模型给的分、标注员给的分 ---------- */
+const MC='#00F2A9',GC='#FBBF24';
+const SM=(a,k)=>{const o=[];let s=0;for(let i=0;i<a.length;i++){s+=a[i];if(i>=k)s-=a[i-k];o.push(s/Math.min(i+1,k))}return o};
+function drawInset(){
+  const on=!!S&&isRun();$('#inset').hidden=!on;if(!on)return;
+  const H=130,X0=26,X1=268,Y0=H-16,Y1=8,N=Math.max(60,PP.hist.length),Y=v=>(Y0-(Math.max(-2.2,Math.min(2,v))+2.2)/4.2*(Y0-Y1)).toFixed(1),X=t=>(X0+t/(N-1)*(X1-X0)).toFixed(1);
+  const line=(a,c,w)=>a&&a.length>1?`<polyline points="${a.map((v,t)=>X(t)+','+Y(v)).join(' ')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round"${w>2?' stroke-opacity=".45"':''}/>`:'';
+  let h='';[2,1,0,-1,-2].forEach(v=>h+=`<line x1="${X0}" x2="${X1}" y1="${Y(v)}" y2="${Y(v)}" stroke="${v?'#1E293B':'#475569'}"/><text x="${X0-4}" y="${+Y(v)+3}" text-anchor="end" fill="#64748B">${v}</text>`);
+  const q=PRE[preKey()];if(q)h+=line(q.r,GC,3.4)+line(q.g,MC,3.4);h+=line(SM(PP.hist.map(x=>x.r),3),GC,1.4)+line(SM(PP.hist.map(x=>x.g),3),MC,1.4);
+  h+=`<text x="${X0}" y="${H-2}" fill="#64748B">第 1 轮</text><text x="${X1}" y="${H-2}" text-anchor="end" fill="#64748B">第 ${N} 轮</text>`;
+  $('#insetSvg').innerHTML=h;$('#insetT').innerHTML=`<b style="color:${GC}">奖励模型给的分</b> <b style="color:${MC}">标注员给的分</b>（细线是这一次，粗线是多次平均）`;
+}
+
+/* ---------- 3D ---------- */
+/* ---------- 会变的连线：端点跟着这一局、这一格变（样子和 NV.links 一样） ---------- */
+// n 条线的位置；set([{a, b, w, dim}]) 重新连，没用上的线不画；颜色看 w 的正负，亮度看 |w| / 最大值
+function dynLinks(S,group,n,seed){
+  if(!S._lnm)S._lnm=new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.42,blending:THREE.AdditiveBlending,depthWrite:false});
+  const SEG=14,pos=new Float32Array(n*SEG*6),col=new Float32Array(n*SEG*6),rr=NV.rng(seed||11),off=[...Array(n)].map(()=>[(rr()-.5)*.6,.15+(rr()-.5)*.5]);
+  const ge=new THREE.BufferGeometry();ge.setAttribute('position',new THREE.BufferAttribute(pos,3));ge.setAttribute('color',new THREE.BufferAttribute(col,3));
+  const ls=new THREE.LineSegments(ge,S._lnm);ls.frustumCulled=false;S.add(group,ls);
+  const D={items:[]},cq=new THREE.Vector3(),tc=new THREE.Color(),m=new THREE.Vector3();
+  D.set=items=>{
+    D.items=items.slice(0,n);const mx=Math.max(1e-9,...D.items.map(t=>Math.abs(t.w)));
+    for(let i=0;i<n;i++){const t=D.items[i],base=i*SEG*2;
+      if(!t){col.fill(0,base*3,(base+SEG*2)*3);continue}
+      m.copy(t.a).add(t.b).multiplyScalar(.5);m.y+=off[i][0];m.z+=off[i][1];
+      for(let s=0;s<SEG;s++)for(let e=0;e<2;e++){const u=(s+e)/SEG,k=1-u;cq.copy(t.a).multiplyScalar(k*k).addScaledVector(m,2*k*u).addScaledVector(t.b,u*u);pos.set([cq.x,cq.y,cq.z],(base+s*2+e)*3)}
+      tc.copy(NV.flowColor(t.w,'fwd')).multiplyScalar((.18+.82*Math.pow(Math.min(1,Math.abs(t.w)/mx),.8))*(t.dim?.06:1));
+      for(let v=0;v<SEG*2;v++)col.set([tc.r,tc.g,tc.b],(base+v)*3);
+    }
+    ge.attributes.position.needsUpdate=true;ge.attributes.color.needsUpdate=true;return D;
+  };
+  D.spark=(delay=0,per=2)=>{D.items.forEach(t=>{if(t.dim)return;for(let k=0;k<per;k++)S.spark(t.a,t.b,{delay:delay+Math.random()*.55,color:NV.flowColor(t.w,'fwd')})})};
+  return D;
+}
+/* 石板路：上句 6 格（带逗号），下句 6 格（带句号），一个字一格；上面悬着每个字的 32 个数 */
+const PX=i=>i-5.5,CY=2.75,KY=6,TX=[1.7,3.15,4.6,6.05],TY=5.7;
+const DUX=-3.2,DY1=3,DY0=0;   // 岔路：左边 6 格上句，右边上下两条
+const wallAt=(id,x,y,o)=>NV.wall(S,{id,x,y,...o});
+function build(){
+  S=NV.stage($('#stage'),{floor:-2.2});MV.view(S,'raised');
+  const G=E.G=MV.grid(S,{group:'path',rows:1,cols:12,cell:1,x:0,y:0,z:0});
+  MV.gate(S,{group:'path',at:G.pos(0,11,0),size:.95,delay:.5});
+  E.agent=MV.agent(S,{group:'path',at:G.pos(0,5)});
+  S.box('path',{x:0,y:.35,w:12.6,h:2});
+  E.zi=[...Array(12)].map((_,i)=>S.label('',[PX(i),.12,.3],{group:'zi',cls:'zi'}));
+  E.bar=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1).translate(0,.5,0),new THREE.MeshLambertMaterial({color:0xffffff}),12);E.bar.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(36),3);E.bar.frustumCulled=false;S.add('bar',E.bar);
+  E.bv=[...Array(6)].map((_,k)=>S.label('',[PX(6+k),.5,-.3],{group:'bar',cls:'sm',minPPU:34}));E.barT=S.label('',[0,-1.05,.6],{group:'bar',title:true});
+  // 每个字的 32 个数：4 × 8 的小墙，立在字的上方
+  E.cols=[...Array(12)].map((_,i)=>{const w=NV.wall(S,{id:'col'+i,x:PX(i),y:CY,rows:8,cols:4,cell:.19,scale:2.2,depth:[.03,.3],cascade:.004});return w});S.box('cols',{x:0,y:CY,w:12.4,h:2});
+  E.colT=S.label('<b>每个字 32 个数</b><span> 弧线是它在看前面哪些字</span>',[0,CY+1.75,0],{group:'cols',title:true});
+  LK.att=dynLinks(S,'att',14,31);
+  // 下一个字的候选：现在的和原来的
+  P.kp=NV.wall(S,{id:'kp',x:-3.1,y:KY+.45,rows:1,cols:8,cell:.68,kind:'mag',scale:.6,depth:[.05,.7]});P.ks=NV.wall(S,{id:'ks',x:-3.1,y:KY-.75,rows:1,cols:8,cell:.68,kind:'mag',scale:.6,depth:[.05,.7]});S.box('cand',{x:-3.1,y:KY,w:6.6,h:2.6});
+  S.label('<b>现在的策略</b>',[-7.2,KY+.45,0],{group:'cand',title:true});S.label('<b>原来的模型</b>',[-7.2,KY-.75,0],{group:'cand',title:true});
+  E.kz=[...Array(8)].map((_,i)=>S.label('',[P.kp.px(i),KY-.13,.5],{group:'cand',cls:'zi s'}));E.kT=S.label('',[-3.1,KY+1.2,0],{group:'cand',title:true});
+  // 四个模型在这一格上的 32 个数
+  [['tp','策略'],['ts','原来的模型'],['tr','奖励模型'],['tc','Critic']].forEach(([id,t],k)=>{P[id]=NV.wall(S,{id,x:TX[k],y:TY,rows:8,cols:4,cell:.24,scale:2.2,depth:[.03,.4],label:t});E[id+'L']=S.label('',[TX[k],TY-1.25,.2],{group:id,cls:'g'})});
+  LK.T=dynLinks(S,'lnT',4,47);
+  buildDuo();
+  // 这一轮的 64 句
+  P.br=NV.wall(S,{id:'br',x:1.6,y:4.55,rows:8,cols:8,cell:.4,scale:2,depth:[.05,.55],label:'奖励模型给的分',sub:'64 句',cascade:.003});P.bg=NV.wall(S,{id:'bg',x:5.4,y:4.55,rows:8,cols:8,cell:.4,scale:2,depth:[.05,.55],label:'标注员给的分',sub:'64 句',cascade:.003});
+  MV.stars(S);S.refit=()=>fitFor(cur);S.hover(hoverAt);refresh();
+}
+function buildDuo(){
+  const U=E.DU=MV.grid(S,{group:'duo',rows:1,cols:6,cell:1,x:DUX-2.8,y:(DY1+DY0)/2,z:0});
+  E.DA=MV.grid(S,{group:'duo',rows:1,cols:6,cell:1,x:DUX+4.4,y:DY1,z:0,delay:.2});E.DB=MV.grid(S,{group:'duo',rows:1,cols:6,cell:1,x:DUX+4.4,y:DY0,z:0,delay:.3});
+  E.duG=[E.DA,E.DB].map(g=>MV.gate(S,{group:'duo',at:g.pos(0,5),size:.95,delay:.6}));
+  E.duo=MV.agent(S,{group:'duo',at:U.pos(0,5)});
+  E.dz=[U,E.DA,E.DB].map((g,k)=>[...Array(6)].map((_,i)=>S.label('',g.pos(0,i,.12).add(new THREE.Vector3(0,0,.3)).toArray(),{group:'duoz',cls:'zi'})));
+  S.label('<b>A</b>',E.DA.pos(0,0,.75).toArray(),{group:'duo',title:true});S.label('<b>B</b>',E.DB.pos(0,0,.75).toArray(),{group:'duo',title:true});E.dT=S.label('',U.pos(0,2,1.5).toArray(),{group:'duo',title:true});
+  LK.D=dynLinks(S,'lnD',2,61);S.box('duo',{x:DUX+.8,y:1.6,w:14.6,h:5.4});
+  const x=DUX+8.7;P.ra=NV.wall(S,{id:'ra',x,y:DY1+.75,rows:8,cols:4,cell:.24,scale:2.2,depth:[.03,.4],label:'奖励模型'});P.rb=NV.wall(S,{id:'rb',x,y:DY0+.75,rows:8,cols:4,cell:.24,scale:2.2,depth:[.03,.4],label:'奖励模型'});
+  P.sa=NV.wall(S,{id:'sa',x:x+1.7,y:DY1+.75,cell:.8,scale:2});P.sb=NV.wall(S,{id:'sb',x:x+1.7,y:DY0+.75,cell:.8,scale:2});E.sL={sa:S.label('',[x+1.7,DY1-.05,.2],{group:'sa',cls:'g'}),sb:S.label('',[x+1.7,DY0-.05,.2],{group:'sb',cls:'g'})};LK.R=dynLinks(S,'lnR',4,67);
+}
+function hoverAt(e){
+  const ms=[],W=[...['ra','rb','sa','sb','tp','ts','tr','tc','br','bg','kp','ks']];W.forEach(g=>{if(S.visible(g==='kp'||g==='ks'?'cand':g))ms.push(P[g].mesh)});if(S.visible('cols'))E.cols.forEach(w=>ms.push(w.mesh));if(S.visible('path'))ms.push(...E.G.meshes);
+  const h=S.pick(e,ms);if(!h)return null;const Wl=h.object.userData.wall,k=h.instanceId;
+  if(!Wl){const mv=h.object.userData.mv,x=E.cur;if(!mv||!x||!x.X[mv.c]===undefined)return null;const c=x.X[mv.c];return c===undefined?null:{html:`第 ${mv.c+1} 格：${VOC[c]}${mv.c<6?'（上句）':x.tip?'<br>'+x.tip(mv.c-6):''}`}}
+  const id=Wl.id;
+  if(id==='br'||id==='bg'){const L=PP.last;if(!L)return {html:'还没开始写'};return {html:`${dec(L.U[k].slice(0,5))}，${mark(L.A[k])}<br>奖励模型 ${fmt(L.R[k],2)}，标注员 ${fmt(gold(L.A[k]),0)}`}}
+  if(id==='kp'||id==='ks'){const c=E.kc[k];return {html:`“${VOC[c]}”：${id==='kp'?'现在':'原来'} ${fmt(100*Wl.data[k],2)}%`}}
+  if(id==='sa'||id==='sb')return {html:`r = ${fmt(Wl.data[0],2)}`};
+  return {html:`第 ${k+1} 个数 = ${fmt(Wl.data[k],2)}`};
+}
+const col48=v=>[...Array(8)].map((_,r)=>v.slice(r*4,r*4+4));
+const ziCls=(c,i,seen)=>{if(i<6)return 'u';const t=VOC[c],r=seen[t];seen[t]=1;return c===STOP?'u':r?'r':NIGHT.includes(t)?'n':''};
+function putZi(Ls,X,off=0,plain=false){const seen={};Ls.forEach((L,i)=>{const c=X[i];L.el.textContent=c===undefined?'':VOC[c];const k=c===undefined?'':plain?(c===STOP?'u':''):ziCls(c,i+off,seen);L.el.classList.toggle('u',k==='u');L.el.classList.toggle('n',k==='n');L.el.classList.toggle('r',k==='r')})}
+const colsOf=(p,X)=>{const n=X.length;body(p,X,n,CC);return {H:Array.from({length:n},(_,i)=>Array.from(CC.y.subarray(i*D,i*D+D))),att:attOf(CC,n)}};
+/* 石板路上现在是哪一句 */
+let _lk='',_lv=null;function lineNow(){
+  if(cur===1){const k='h'+SI+(SN[SI]?1:0);if(_lk===k)return _lv;const X=[...UPS[HU],...DOWNS[HU]],h=human();_lk=k;return _lv={X,...colsOf(sftP(),X),v:h,mag:4,title:'柱子：这个字的损失，越高越没猜到',at:11,tip:i=>`损失 ${fmt(h[i],2)}，猜到它的概率 ${fmt(100*Math.exp(-h[i]),1)}%`}}
+  if(st().s4||st().all){const x=S4();return {X:[...x.u,...x.a],H:x.H,att:x.att,v:x.r,sign:Math.max(...x.r.map(Math.abs)),title:'柱子：每个字的奖励，橙色是扣分',at:5+T,tip:i=>`奖励 ${fmt(x.r[i],2)}，V ${fmt(x.V[i],2)}，优势 ${fmt(x.adv[i],2)}`}}
+  const m=MINE&&!MINE.err&&MINE.show===cur?MINE:null,L=PP.last,i=SHOW,X=m?[...m.u,...m.a]:L?[...L.U[i],...L.A[i]]:[...UPS[LINES[0]],...sftLines()[0]],kl=m?null:L?L.kl[i]:null;
+  return {X:X.slice(0,12),v:kl?kl.map(v=>-cfg.beta*v):null,sign:1,title:m?'你出的上句':L?(cfg.beta?'这一轮里的一句；柱子是每个字扣的分':'这一轮里的一句'):'原来的模型写的一句',at:Math.min(11,X.length-1),tip:i=>kl&&kl[i]!==undefined?`比原来的模型${kl[i]>0?'更想':'更不想'}写它：log 比值 ${fmt(kl[i],2)}`:''}}
+let SHOW=0,lastN=0;
+function showPath(){
+  const x=E.cur=lineNow();putZi(E.zi,x.X);const M=new THREE.Matrix4(),c=new THREE.Color();
+  for(let k=0;k<12;k++){const v=k<6&&x.v?x.v[k]:undefined,on=v!==undefined,h=on?Math.max(.03,Math.min(1,Math.abs(v)/(x.mag||x.sign))*1.15):.0001;M.makeScale(on?.4:.0001,h,on?.32:.0001).setPosition(PX(6+Math.min(5,k)),.01,-.27);E.bar.setMatrixAt(k,M);if(on){if(x.mag)MV.magColor(v,x.mag,c);else MV.signColor(v,x.sign,c)}E.bar.setColorAt(k,c);if(k<6){E.bv[k].p.set(PX(6+k),.25+(on?h:0),-.27);E.bv[k].el.textContent=on&&Math.abs(v)>.005?fmt(v,2):''}}
+  E.bar.instanceMatrix.needsUpdate=true;E.bar.instanceColor.needsUpdate=true;E.barT.el.innerHTML=`<b>${x.title}</b>`;
+  const g=E.G.pos(0,x.at);if(!E.agent.busy())E.agent.place(g);
+}
+function showCols(){const x=E.cur;if(!x.H)return;E.cols.forEach((w,i)=>w.set(col48(x.H[i]||new Array(D).fill(0))));const i=Math.min(x.at,x.H.length-1);LK.att.set(x.att[i].map((w,j)=>({a:new THREE.Vector3(PX(i),CY+.85,.1),b:new THREE.Vector3(PX(j),CY+.85,.1),w})).filter(l=>l.a.x!==l.b.x))}
+function showCand(){const x=S4(),p=x.kp[T],q=x.ks[T],ex=v=>Math.exp(v),top=[...p.keys()].filter(i=>i!==UNK).sort((a,b)=>p[b]-p[a]).slice(0,7),tq=[...q.keys()].filter(i=>i!==UNK&&!top.includes(i)).sort((a,b)=>q[b]-q[a]),K=top.includes(x.a[T])?[...top,tq[0]]:[...top,x.a[T]];
+  E.kc=K;P.kp.scale=P.ks.scale=Math.max(...K.map(i=>Math.max(ex(p[i]),ex(q[i]))));P.kp.set([K.map(i=>ex(p[i]))]);P.ks.set([K.map(i=>ex(q[i]))]);K.forEach((c,i)=>{const e=E.kz[i].el;e.textContent=VOC[c];e.classList.toggle('on',c===x.a[T])});E.kT.el.innerHTML=`<b>第 ${T+1} 个字写什么</b><span> 绿色是抽中的</span>`}
+function showTow(){const x=S4(),n=x.a.length;P.tp.set(col48(x.hp[T]));P.ts.set(col48(x.hs[T]));P.tc.set(col48(x.hc[T]));P.tr.set(col48(x.hr));
+  E.tpL.el.textContent='π = '+fmt(Math.exp(x.lp[T]),3);E.tsL.el.textContent='π = '+fmt(Math.exp(x.ls[T]),3);E.tcL.el.textContent='V = '+fmt(x.V[T],2);E.trL.el.textContent='r = '+fmt(x.R,2);
+  const a=new THREE.Vector3(PX(5+T),CY+.85,.1),z=new THREE.Vector3(PX(5+n),CY+.85,.1);LK.T.set(['tp','ts','tr','tc'].map((g,k)=>({a:g==='tr'?z:a,b:new THREE.Vector3(TX[k],TY-1,.1),w:1})))}
+function showDuo(){const x=duoNow();putZi(E.dz[0],x.u);const hid0=cur===2&&PICK===null;putZi(E.dz[1],x.a,6,hid0);putZi(E.dz[2],x.b,6,hid0);const a=E.DU.pos(0,5.4,.05);LK.D.set([E.DA,E.DB].map(g=>({a,b:g.pos(0,-.5,.05),w:1})));
+  const known=cur===3?x.ra>x.rb:PICK===null?null:x.wa;E.duG.forEach((g,k)=>g.g.scale.setScalar(known===null?.75:known===(k===0)?1:.5));E.dT.el.innerHTML=cur===3?(OWN?'<b>A 是你写的</b>':'<b>门大的那边，奖励模型更喜欢</b>'):PICK===null?'<b>走哪一边？</b>':'<b>门大的那边，是标注员挑的</b>';
+  if(cur===2&&!E.duo.busy())E.duo.place(PICK===null?E.DU.pos(0,5):(PICK==='A'?E.DA:E.DB).pos(0,5));if(cur===3&&!E.duo.busy())E.duo.place(E.DU.pos(0,5));
+  if(cur!==3)return;const p=rmP(),hid=t=>{const X=[...x.u,...t];body(p,X,X.length,CC);return Array.from(CC.y.subarray((X.length-1)*D,X.length*D))};P.ra.set(col48(hid(x.a)));P.rb.set(col48(hid(x.b)));P.sa.set([x.ra]);P.sb.set([x.rb]);
+  [['sa',x.ra],['sb',x.rb]].forEach(([k,v])=>E.sL[k].el.textContent='r = '+fmt(v,2));LK.R.set([[E.DA,'ra','sa'],[E.DB,'rb','sb']].flatMap(([g,w,s])=>[{a:g.pos(0,5,.4),b:P[w].pos(4,0,.1),w:1},{a:P[w].pos(4,3,.1),b:P[s].pos(0,0),w:1}]))}
+function showBat(){const L=PP.last;P.br.set(L?L.R:new Array(64).fill(0));P.bg.set(L?L.A.map(gold):new Array(64).fill(0))}
+function paint(){const s=st();if(s.s2||s.s3){showDuo();return}showPath();if(cur===1||s.s4||s.all)showCols();if(s.s4||s.all){showCand();showTow()}if(isRun())showBat()}
+function refresh(){if(S)paint();ui();drawInset()}
+function finishAnim(){if(timers.length){timers.forEach(clearTimeout);timers=[];playing=false;if(S)[E.agent,E.duo].forEach(a=>a.stop());refresh()}}
+const at=(f,s)=>timers.push(setTimeout(f,s*1000));
+function sweep(n,sec,put,done){if(!S||NV.RM){put(n);refresh();if(done)done();return}playing=true;for(let j=0;j<=n;j++)at(()=>{put(j);paint();panel()},.05+j*sec/n);at(()=>{playing=false;timers=[];if(done)done();refresh();ui(true)},sec+.5)}
+/* 小球把这一句走一遍 */
+function hopLine(n=6){if(!S||NV.RM)return;E.agent.stop();E.agent.place(E.G.pos(0,5));E.agent.path([...Array(n)].map((_,k)=>E.G.pos(0,Math.min(11,6+k))),{dur:.24,gap:.05,delay:.2})}
+function fitFor(i){
+  const s=STEPS[i];if(s.all)return S.fit(['path','cols','cand','tc']);
+  if(!s.inset)return S.fit(s.fo);
+  S.boxes.pad={x:-6.6,y:5.6,w:.1,h:.1};const f=S.fit([...s.fo,'pad']);delete S.boxes.pad;return f;   // 给左上角的小图让出位置
+}
+function go(i,{anim}){
+  finishAnim();training=false;cur=i;const s=STEPS[i],mv=anim&&S&&!NV.RM;MINE=null;HOLD=!!s.run&&!quiet&&anim&&ctl.playing;if(HOLD)ctl.setPlay(false);
+  if(JOB&&JOB.kind==='ppo')JOB=null;
+  if(!PP)reset();
+  if(!quiet&&s.run){Object.assign(cfg,PDEF,{beta:s.beta});reset();NOWL=null;SHOW=0}
+  if(s.s1){SI=mv?0:SNK.length-1}
+  if(s.s2){PICK=null;OWN=null}if(s.s3)OWN=null;if(s.s4)T=0;
+  if(S){
+    GROUPS.forEach(gid=>{if(!onAt(gid,i)){S.show(gid,false);if(gid==='cols')E.cols.forEach((_,k)=>S.show('col'+k,false));if(gid==='cand'){S.show('kp',false);S.show('ks',false)}return}
+      const intro=introOf(gid),d=!anim?-1:s.all?.15:intro===i?(['path','duo'].includes(gid)?.1:.6):-1;S.show(gid,true,d);if(gid==='cols')E.cols.forEach((_,k)=>S.show('col'+k,true,d<0?d:d+k*.05));if(gid==='cand'){S.show('kp',true,d);S.show('ks',true,d)}});
+    S.clearSparks();
+  }
+  syncCtl();refresh();
+  if(!quiet){
+    if(mv&&s.s1)at(()=>sweep(SNK.length-1,6,j=>SI=j),1.6);
+    if(mv&&s.s4)at(()=>sweep(S4().a.length-1,6,j=>{T=j;E.agent.hop(E.G.pos(0,5+j),{dur:.35})},()=>T=0),1.4);
+    if(s.run)startRun(s.run);
+  }
+  if(S)S.fly(fitFor(i));
+  refresh();ui(true);
+}
+function startRun(n){training=true;runTo=n;JOB=Object.assign(runJob(),{kind:'ppo'})}
+
+try{if(window.THREE&&THREE.OrbitControls&&window.NV&&window.MV){build();$('#load').remove()}}catch(e){S=null;console.error(e)}
+if(!S)$('#load').textContent='3D 视图加载失败，公式、代码和读数仍可使用。';
+const ctl=NV.steps({steps:STEPS,dots:$('#dots'),prev:$('#prev'),next:$('#next'),play:$('#play'),onGo:go,dwell:16});
+ctl.start();
+$('#ov').addEventListener('click',()=>{ctl.setPlay(false);ctl.go(0)});
+
+/* ---------- 控件 ---------- */
+function syncCtl(){
+  press('[data-b]',b=>+b.dataset.b===cfg.beta);press('[data-rm]',b=>b.dataset.rm===cfg.rm);
+  $$('.ctrl button').forEach(b=>b.disabled=!isRun());
+}
+syncCtl();
+const after=()=>{refresh();ui(true)};
+const again=()=>{const go=training;training=false;JOB=null;reset();NOWL=null;SHOW=0;syncCtl();if(go)startRun(60);after()};   // 换了设置就从头来
+$$('[data-b]').forEach(b=>b.addEventListener('click',()=>{cfg.beta=+b.dataset.b;again()}));
+$$('[data-rm]').forEach(b=>b.addEventListener('click',()=>{cfg.rm=b.dataset.rm;again()}));
+$('#bTrain').addEventListener('click',()=>{if(training){training=false}else if(!JOB)startRun(PP.n>=60?Infinity:60);else{training=true;runTo=PP.n>=60?Infinity:60;const j=JOB;JOB=Object.assign((function*(){yield* j;yield* runJob()})(),{kind:'ppo'})}after()});
+$('#bStep').addEventListener('click',()=>{if(JOB||training)return;MINE=null;JOB=Object.assign(oneJob(),{kind:'ppo'});after()});
+$('#bReset').addEventListener('click',()=>{training=false;JOB=null;reset();NOWL=null;SHOW=0;MINE=null;after()});
+$('#sN').addEventListener('input',e=>{const v=+e.target.value;finishAnim();SI=v;after()});
+$('#sT').addEventListener('input',e=>{const v=+e.target.value;finishAnim();T=v;after()});
+$$('[data-pk]').forEach(b=>b.addEventListener('click',()=>{if(PICK!==null)return;finishAnim();PICK=b.dataset.pk;AG[1]++;if((PICK==='A')===winA(PAIRS[pairI()]))AG[0]++;if(S&&!NV.RM){const g=PICK==='A'?E.DA:E.DB;E.duo.path([...Array(6)].map((_,k)=>g.pos(0,k)),{dur:.22,gap:.03})}after()}));
+$('#s2N').addEventListener('click',()=>{finishAnim();PI++;PICK=null;if(S)E.duo.stop();after()});
+$('#s3N').addEventListener('click',()=>{finishAnim();PI++;after()});
+const setOwn=t=>{const bad=[...t].filter(c=>!IX.has(c)||IX.get(c)<=UNK);if(!t)return;if(bad.length){$('#ownM').textContent=`字表里没有：${[...new Set(bad)].join('')}，换个字试试。字表只有 400 个常用字。`;return}$('#ownM').textContent='';OWN=padA([...t].slice(0,LMAX).join(''));$('#ownI').value=t;after()};
+$$('[data-m3]').forEach(b=>b.addEventListener('click',()=>{finishAnim();if(b.dataset.m3==='own'){LRM=null;setOwn($('#ownI').value||'明月照高楼')}else{OWN=null;$('#ownM').textContent=''}after()}));
+$$('[data-own]').forEach(b=>b.addEventListener('click',()=>setOwn(b.dataset.own)));
+$('#ownF').addEventListener('submit',e=>{e.preventDefault();setOwn($('#ownI').value.replace(/[，。\s]/g,''))});
+$('#s3R').addEventListener('click',()=>{if(JOB)return;if(LRM){LRM=null;after();return}OWN=null;JOB=Object.assign(rmJob(),{kind:'rm'});after()});
+$('#uwF').addEventListener('submit',e=>{e.preventDefault();const t=$('#uwI').value.replace(/[，。\s]/g,''),bad=[...t].filter(c=>!IX.has(c)||IX.get(c)<=UNK);
+  if(bad.length)MINE={err:`字表里没有：${[...new Set(bad)].join('')}，换个字试试。字表只有 400 个常用字。`};else if([...t].length!==5)MINE={err:'要正好五个字。'};
+  else{const u=[...enc(t),COMMA];uwN++;MINE={u,a:writeOne(cur===1?sftP():PP.n?PP.pi:model('sft'),u,NV.rng(4000+uwN)).a,show:cur};if(isRun()&&S)hopLine(Math.min(6,MINE.a.length))}after()});let uwN=0;
+$('#uwR').addEventListener('click',()=>{const i=Math.floor(Math.random()*DATA.test.length);$('#uwI').value=DATA.up[DATA.test[i]];$('#uwF').requestSubmit()});
+const SCN={free:{beta:0},few:{rm:'rm256'},tight:{beta:.2},few0:{rm:'rm256',beta:0}};
+$$('[data-try]').forEach(b=>b.addEventListener('click',()=>{
+  const c=SCN[b.dataset.try];finishAnim();ctl.setPlay(false);training=false;JOB=null;Object.assign(cfg,PDEF,c);reset();NOWL=null;SHOW=0;
+  quiet=true;ctl.go(cfg.beta===0?6:5,false);quiet=false;syncCtl();startRun(60);after();
+  $('#stage').scrollIntoView({behavior:NV.RM?'auto':'smooth',block:'center'});
+}));
+
+/* ---------- 后台：每帧最多算 18 毫秒 ---------- */
+BGJ=sftJob();
+(function tick(){
+  requestAnimationFrame(tick);if(!JOB){if(BGJ){const t0=performance.now();while(performance.now()-t0<8)if(BGJ.next().done){BGJ=null;break}}return}
+  const t0=performance.now(),j=JOB;while(performance.now()-t0<18&&JOB===j){if(j.next().done){if(JOB===j)JOB=null;ui(true);break}}
+  if(JOB&&JOB.kind==='ppo'&&PP.n!==lastN){lastN=PP.n;SHOW=PP.n%PB;if(S&&!E.agent.busy()&&PP.last)hopLine(PP.last.A[SHOW].length)}
+})();
+}
+</script>
+</body>
+</html>

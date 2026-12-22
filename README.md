@@ -20,8 +20,9 @@
 | 第9层 | [请一个打分的：Actor-Critic](https://wuliubao.github.io/bandit-to-rlhf/layer9-actor-critic.html) | 第8层的 W 当 Actor 管怎么走，多一行 32 个数当 Critic 估 V(s)；基线跟着位置走，TD 误差 r + V(s′) − V(s) 就是优势，同一个优势教两个人，每 32 步学一次，不用等一局走完；拖动 GAE 的 λ 看功过往前摊多远，再看偏差和方差 |
 | 第10层 | [每次只许改这么多：重要性采样和 TRPO](https://wuliubao.github.io/bandit-to-rlhf/layer10-trpo.html) | 旧数据乘上概率比 π新 / π旧，走法变了也还能用，同一批 128 步就能反复学；先在小走廊上看离远了会估错，再在石板路上看反复学会学过头：按旧数据算一路涨，真的回报先升后降。用 KL 量新旧走法差多远，自然梯度挑最划算的方向，步长和回退保证每次不超过 δ |
 | 第11层 | [改够了就停：PPO](https://wuliubao.github.io/bandit-to-rlhf/layer11-ppo.html) | 概率比改到 1 ± ε 就不再给好处，梯度变成 0：3D 裁剪曲面上看 128 步各自走到边上停住，再看同一批学 40 遍还会不会学过头；石板路上和 TRPO、和不裁剪比；然后换成小车立杆，Actor 和 Critic 换成两张 32 个 ReLU 的小网络，还是那一行裁剪 |
+| 第12层 | [照着人的喜好改：RLHF](https://wuliubao.github.io/bandit-to-rlhf/layer12-rlhf.html) | 一个 3 万参数、读过全唐诗的小 Transformer，给上句写下句。三段都在浏览器里跑：跟着人写的学（有监督微调），两句比一比学出奖励模型（可以自己当标注员，也可以自己写一句去骗它），再用第11层的 PPO 一个字一步地改，每个字扣一点 KL；把 KL 去掉，奖励模型给的分更高，写出来的全是“月月月月看” |
 
-后面还有第12、13层、汇总层和四条支线，讲 RLHF、DPO 和 GRPO。完整路线和每层的设计在 [docs/plan.md](docs/plan.md)，排法参照极客时间《强化学习快速入门与实战》和强化学习 3D 实验台。
+后面还有第13层、汇总层和四条支线，讲 DPO 和 GRPO。完整路线和每层的设计在 [docs/plan.md](docs/plan.md)，排法参照极客时间《强化学习快速入门与实战》和强化学习 3D 实验台。
 
 ## 风格和组件库
 
@@ -44,7 +45,7 @@ python3 -m http.server 8000
 
 ## 参考实现
 
-`ref/` 里是每一层的 Python 参考实现。随机数和页面里的 `NV.rng`、`NV.gauss` 一模一样（mulberry32 加 Box-Muller），页面的 JS 逐行照着写，每一局的回报、步数和 Python 一样（权重这类中间数偶尔在小数第 15 位左右有差别；第8到第11层按概率抽动作，这点差别跑久了可能被放大，见 docs/plan.md）；小实验用的种子也是用它挑的。
+`ref/` 里是每一层的 Python 参考实现。随机数和页面里的 `NV.rng`、`NV.gauss` 一模一样（mulberry32 加 Box-Muller），页面的 JS 逐行照着写，每一局的回报、步数和 Python 一样（权重这类中间数偶尔在小数第 15 位左右有差别；第8到第12层按概率抽动作，这点差别跑久了可能被放大，见 docs/plan.md）；小实验用的种子也是用它挑的。
 
 ```bash
 cd ref
@@ -63,4 +64,19 @@ python layer8.py       # 第8层：REINFORCE 默认设置、减去平均、整�
 python layer9.py       # 第9层：Actor-Critic 默认设置、不同的 λ、走一步学一步、走完一局再学、Critic 不学或学得很慢，各跑 20 次 × 600 局，加上优势估计的偏差和方差（要几分钟；加一个数字只跑前几个种子）
 python layer10.py      # 第10层：小走廊上用旧数据估别的走法，同一批反复学 40 遍，TRPO 用不同的 δ 走一步，再把 7 种学法各跑 10 次 × 600 局（要几分钟；加一个数字只跑前几个种子）
 python layer11.py      # 第11层：第10层那一批裁剪、不裁剪各反复学 40 遍，石板路 5 种设置各跑 10 次 × 600 局，小车立杆 3 种设置各跑 10 次 × 2 万步（要十来分钟；加一个数字只跑前几个种子）
+python layer12.py      # 第12层：预训练、微调以后各写一遍，奖励模型判对多少，PPO 用 5 种 β 各跑 2 次 × 60 轮，再考 200 个没用过的上句（需要 NumPy，一分钟左右；后面的数字是跑几个种子）
+```
+
+`ref/layer12_torch.py` 是第12层页面里那三段 PyTorch 代码的底子，接在它后面就能跑。
+
+## 第12层的数据
+
+`rlhf/rlhf-data.js` 是第12层的小模型和数据（字表、2,600 副对句、标注对、几份权重，680 KB）。对句和预训练用的诗文来自 [chinese-poetry](https://github.com/chinese-poetry/chinese-poetry)（MIT 许可，诗文是公有领域），繁体转成了简体。想自己重新做一份：
+
+```bash
+cd rlhf
+git clone --depth 1 https://github.com/chinese-poetry/chinese-poetry
+pip install torch numpy opencc-python-reimplemented
+python pretrain.py chinese-poetry/全唐诗   # 预训练，写出 base.json（CPU 上七八分钟）
+python make_data.py                        # 微调、标注、奖励模型，写出 rlhf-data.js
 ```

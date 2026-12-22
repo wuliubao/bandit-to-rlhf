@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>强化学习 支线 DDPG</title>
+<meta name="claude:search" content="强化学习支线：DDPG，连续动作。两关节机械臂够目标，每个关节的力是 −1 到 1 的数，挑不出最大的。Critic 的分画成一座山，Actor 是山上的绿球，沿着 ∂Q/∂a 往上挪；影子网络每步跟 1%。和切成格子的 DQN、PPO、TD3 各跑 20 组比，看 γ = 0.99 又没有影子时 Q 怎么飞上天，最后自己放目标。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=JetBrains+Mono:wght@400&family=Noto+Sans+SC:wght@400;600;900&family=Sofia+Sans+Condensed:wght@800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="nnviz/nnviz.css">
+<style>
+.seg{margin-top:10px}
+.fx math{font-size:15px}
+.lb.end{color:#7DD3FC;font-weight:600;font-size:15px}
+.lb.bad{color:#F97316;font-weight:600;font-size:14px}
+.inset{width:min(300px,58%)}
+.inset svg text{font:10px "Instrument Sans",system-ui,sans-serif}
+.key i.dot{border-radius:50%}
+.route{margin-top:clamp(28px,4vw,48px)}
+.route>p{color:var(--mute);margin:0 0 16px;max-width:72ch}
+.crs .soon b{color:#475569}
+.crs span a{display:inline;padding:0;border:0;border-radius:0;background:none;color:var(--acc);text-decoration:none;white-space:normal}
+.crs i{font-style:normal;color:var(--ink)}
+.crs em{font-style:normal;color:#64748B}
+.crs h3{margin:14px 0 0;font-size:13px;font-weight:600;letter-spacing:.12em;color:var(--mute)}
+.crs h3:first-child{margin-top:0}
+.crs a,.crs p{grid-template-columns:5.2em minmax(0,1fr)}
+.crs b{white-space:nowrap}
+@media (max-width:520px){.crs a,.crs p{grid-template-columns:4.3em minmax(0,1fr);gap:10px;padding:10px 12px}.crs b{font-size:18px}}
+.lb.act{color:#64748B;font-size:13px;font-weight:600}
+.lb.act.on{color:#00F2A9}
+.lb.g{color:#00F2A9;font-weight:600;font-size:14px}
+.lb.zi{font:900 23px/1 "Noto Sans SC",system-ui,sans-serif;color:#F8FAFC}
+.lb.zi.u{color:#94A3B8;font-weight:600}
+.lb.zi.n{color:#7DD3FC}
+.lb.zi.r{color:#F97316}
+.lb.zi.s{font-size:19px;font-weight:600}
+.lb.zi.on{color:#00F2A9}
+@media (max-width:520px){.lb.zi{font-size:14px}.lb.zi.s{font-size:12px}}
+.lb.il{text-align:center;font-size:13px;line-height:1.35;color:var(--ink)}
+.lb.il.sm{font-size:12px;color:#94A3B8}
+.lb.il.hd{font-size:14px;color:#CBD5E1}.lb.il.hd b{font-weight:600;color:var(--ink);font-size:16px}
+.side .cap{color:var(--mute)}
+.side .h{font-size:13px;color:#CBD5E1;margin:12px 0 2px}
+.side .h i{display:inline-block;width:14px;height:3px;border-radius:2px;margin:0 6px 4px 0;vertical-align:middle}
+.tabs{display:flex;flex-wrap:wrap;gap:8px}
+.tabs button{font-size:13px;padding:8px 11px}
+.tabs button.on{border-color:#00F2A9;background:rgba(0,242,169,.07);color:#00F2A9}
+.btns button:disabled,.seg button:disabled{opacity:.4;cursor:default}
+#rnG b,#plN b{color:#00F2A9}
+@media (max-width:520px){.lb.il{font-size:10px}.lb.il.sm{font-size:9px}.lb.g{font-size:11px}.lb.il.hd{font-size:10px}.lb.il.hd b{font-size:12px}}
+</style>
+</head>
+<body>
+<header class="band"><div class="in">
+<h1>支线：DDPG</h1>
+<p>动作不是几个里挑一个，而是一个连续的数，比如机械臂的关节该使多大劲。挑不出最大的，就让 Actor 直接说；说得好不好，看 Critic 心里那座山，沿着坡往上挪。这条支线接在第9层后面，也用到第7层的回放池和目标网络。</p>
+</div></header>
+
+<section class="band main"><div class="in">
+<div class="viz">
+  <div class="stage" id="stage"><div class="load" id="load">正在加载 3D 视图…</div></div>
+  <div class="bar">
+    <button type="button" id="prev">← 上一步</button>
+    <button type="button" id="play" class="pri">播放讲解</button>
+    <button type="button" id="next">下一步 →</button>
+    <button type="button" id="ov">总览</button>
+    <div class="dots" id="dots"></div>
+  </div>
+  <p class="key"><i class="dot" style="background:var(--acc)"></i>绿球：左边是手，右边是 Actor 现在说的力 · 右边的山越高越亮，Critic 猜的分越高 · 关节上的柱子是使的力，<i style="background:#38BDF8"></i>正 <i style="background:#F97316"></i>负 · <i style="background:#F43F5E"></i>往回传的梯度。拖动可以转着看，柱子和方块都能指。</p>
+  <div class="ctrl">
+    <div class="rd"><div class="big"><span id="l1"></span><output id="r1">—</output></div><div><span id="l2"></span><output id="r2">—</output></div><div><span id="l3"></span><output id="r3">—</output></div><div><span id="l4"></span><output id="r4">—</output></div></div>
+    <div id="cAll" hidden><div class="btns"><button type="button" id="bAll">换个目标</button></div></div>
+    <div id="cGr" hidden><div class="seg" role="group" aria-label="每个关节切成"><span>每个关节切成</span><button type="button" data-gk="3">3 档</button><button type="button" data-gk="5">5 档</button><button type="button" data-gk="11">11 档</button></div></div>
+    <div id="cAc" hidden><div class="btns"><button type="button" class="pri" id="bNoise">再抖一下</button></div>
+      <div class="seg" role="group" aria-label="抖动 σ"><span>抖动 σ</span><button type="button" data-sg="0">0</button><button type="button" data-sg="0.2">0.2</button><button type="button" data-sg="0.6">0.6</button></div></div>
+    <div id="cCr" hidden><div class="btns"><button type="button" class="pri" id="bReal">看真的山</button></div></div>
+    <div id="cPu" hidden><div class="btns"><button type="button" class="pri" id="bP1">推一下</button><button type="button" id="bP20">推 20 下</button><button type="button" id="bPR">重来</button></div></div>
+    <div id="cPose" hidden><div class="seg" role="group" aria-label="姿势"><span>姿势</span><button type="button" data-po="0">讲解用的</button><button type="button" data-po="1">换一个</button></div></div>
+    <div id="cLg" hidden><div class="btns"><button type="button" id="bL1">学一次</button><button type="button" class="pri" id="bLag">连着学</button><button type="button" id="bLR">重来</button></div>
+      <div class="seg" role="group" aria-label="影子 τ"><span>影子 τ</span><button type="button" data-ta="0.01">0.01</button><button type="button" data-ta="1">1，不用影子</button></div></div>
+    <div id="cRn" hidden><div class="btns"><button type="button" class="pri" id="bRun">开始学</button><button type="button" id="bRR">重来</button></div>
+      <div class="seg" role="group" aria-label="快慢"><span>快慢</span><button type="button" data-sp="1">快</button><button type="button" data-sp="0">慢，看手臂动</button></div><div class="seg" role="group" aria-label="随机数"><span>随机数</span><button type="button" data-sd="1">1</button><button type="button" data-sd="2">2</button><button type="button" data-sd="3">3</button><button type="button" data-sd="4">4</button><button type="button" data-sd="5">5</button></div><div class="seg" role="group" aria-label="γ"><span>γ</span><button type="button" data-gm="0.9">0.9</button><button type="button" data-gm="0.99">0.99</button></div><div class="seg" role="group" aria-label="影子 τ"><span>影子 τ</span><button type="button" data-ta="0.01">0.01</button><button type="button" data-ta="1">1，不用影子</button></div><div class="seg" role="group" aria-label="抖动 σ"><span>抖动 σ</span><button type="button" data-sg="0">0</button><button type="button" data-sg="0.2">0.2</button><button type="button" data-sg="0.6">0.6</button></div></div>
+    <div id="cPl" hidden><div class="btns"><button type="button" class="pri" id="bRand">随便放一个</button></div>
+      <div class="seg" role="group" aria-label="用哪份网络"><span>用哪份网络</span><button type="button" data-wh="1000">学了 20 局</button><button type="button" data-wh="2000">40 局</button><button type="button" data-wh="10000">200 局</button><button type="button" data-wh="run">你刚学的</button></div><div class="seg" role="group" aria-label="手写的控制器"><span>手写的控制器</span><button type="button" data-gh="1">一起动</button><button type="button" data-gh="0">藏起来</button></div></div>
+    <div><p class="status" id="status" style="margin-top:0"></p></div>
+  </div>
+  <div class="code">
+    <div class="ch"><b>代码</b><span>PyTorch 写法，整段能直接跑。页面里的网络是手写的，和仓库里的 ref/ddpg.py 一样；绿色的注释是页面上现在的数</span></div>
+    <pre id="code" aria-label="DDPG 的 PyTorch 代码"></pre>
+  </div>
+</div>
+<aside class="panel">
+  <div class="cnt" id="cnt">总览</div>
+  <h2 id="st">全程总览</h2>
+  <p id="sd"></p>
+  <div class="fx" id="sf"></div>
+  <div class="side" id="w1" hidden>
+    <svg id="gdS" viewBox="0 0 300 146" role="img" aria-label="关节越多，动作组合越多"></svg>
+    <p id="gdN" class="cap"></p>
+  </div>
+  <div class="side" id="w2" hidden><svg id="acS" viewBox="0 0 300 272" role="img" aria-label="Actor 看到的六个数和说出的两个力"></svg></div>
+  <div class="side" id="w3" hidden>
+    <svg id="crS" viewBox="0 0 300 160" role="img" aria-label="这一步的账：r、Q′、目标和误差"></svg>
+    <p id="crN" class="cap"></p>
+  </div>
+  <div class="side" id="w4" hidden>
+    <p class="h"><i style="background:#00F2A9"></i>这个姿势下，Critic 猜能得几分</p><svg id="phQ" viewBox="0 0 300 92" role="img" aria-label="推的次数和 Critic 猜的分"></svg>
+    <p class="h"><i style="background:#F97316"></i>真的考 20 题，平均几分</p><svg id="phE" viewBox="0 0 300 92" role="img" aria-label="推的次数和考试的分"></svg>
+  </div>
+  <div class="side" id="w5" hidden>
+    <p class="h"><i style="background:#00F2A9"></i>Actor　<i style="background:#CBD5E1"></i>影子。同一个姿势，大臂的力</p><svg id="lg0" viewBox="0 0 300 92" role="img" aria-label="大臂的力，Actor 和影子"></svg>
+    <p class="h">小臂的力</p><svg id="lg1" viewBox="0 0 300 92" role="img" aria-label="小臂的力，Actor 和影子"></svg>
+  </div>
+  <div class="side" id="w6" hidden>
+    <div class="tabs" id="rnB" role="group" aria-label="比哪一组"></div>
+    <svg id="rnS" viewBox="0 0 300 186" role="img" aria-label="走了多少步，考试平均几分" style="margin-top:10px"></svg>
+    <p id="rnN" class="cap"></p>
+    <p id="rnG"></p>
+  </div>
+  <div class="side" id="w7" hidden>
+    <svg id="plS" viewBox="0 0 300 120" role="img" aria-label="这一局手离目标多远"></svg>
+    <p id="plN" class="cap"></p>
+  </div>
+  <p class="fw" id="fw"></p>
+</aside>
+</div></section>
+
+<section class="band flow"><div class="in">
+<div class="cols2">
+<div>
+  <h2>四个小实验</h2>
+  <ol class="tries">
+    <li><span><b>γ = 0.99，又不用影子</b>目标追着自己跑，猜的分越滚越大。奖励永远是负数，它却猜能得几万、几十万的正分，Actor 就往假的山顶爬。换 20 组随机数，11 组这样崩掉，1 万步时还在 −60 分以下；另外 9 组勉强学会，在 −10.2 到 −13.5 分之间。</span><button type="button" data-try="run:1,0.99,1,0.2">设好这个场景</button></li>
+    <li><span><b>γ = 0.99，影子放回来</b>只把影子放回来，别的一样，20 组全都学会了，1 万步时平均 −8.3 分。不过比 γ = 0.9 慢，猜的分也偏高：中位数猜 −8.4，真走一遍是 −10.2。</span><button type="button" data-try="run:1,0.99,0.01,0.2">设好这个场景</button></li>
+    <li><span><b>一点也不抖</b>训练时不加抖动，照样能学会，因为每局的开头和目标都是随机的，本来就会碰到各种姿势。只是慢一点：第一次考过 −10 分要 5,250 步，默认是 3,500 步。抖得大些（0.6）反而更快，3,000 步。</span><button type="button" data-try="run:1,0.9,0.01,0">设好这个场景</button></li>
+    <li><span><b>只学了 20 局的手臂</b>大方向对了，不会刹车：冲过头，再绕回来，手停不进圈里。再点“40 局”“200 局”，同一个目标，看它一点点学会提前收力。</span><button type="button" data-try="play:1000">设好这个场景</button></li>
+  </ol>
+  <p class="note">比较用的分是 20 组随机数的平均，由 Python 参考实现跑出来；页面上的单次训练在你的浏览器里现算，头十几局和 Python 的差不到十亿分之一，后面浮点的最后几位慢慢放大，会分开走。几种学法的设定都是先试几组、挑表现好的定下来的。机械臂是简化的：没有算重力，也没有算两节手臂互相拽。50 步到了只是换一局，不是真的结束，所以目标里照样加上下一步的分。手写的控制器知道手臂多长、怎么动，学的那个什么都不知道，两边不是公平比赛，只当个标尺。</p>
+</div>
+<div>
+  <h2>这些零件从哪来</h2>
+  <div class="parts">
+    <div><b>两个角色</b><span>第9层的 Actor 和 Critic。那边 Critic 只看位置，估 V(s)；这里连动作一起看，猜 Q(s, a)。</span></div>
+    <div><b>目标</b><span>第5层的 r + γ·max Q(s′)，max 换成影子 Actor 说的那个力。</span></div>
+    <div><b>回放池和影子</b><span>第7层 DQN 的两样，隔一阵照抄换成每次跟 1%。</span></div>
+    <div><b>离策略</b><span>第5层讲过，池里是旧走法攒的数据也能学，所以比 PPO 省步数。</span></div>
+  </div>
+  <h2 style="margin-top:36px">连续动作还能怎么学</h2>
+  <div class="parts">
+    <div><b>PPO</b><span>网络说一个中间值，动作从它周围的正态分布里抽。稳，好调，但数据用完就扔。</span></div>
+    <div><b>TD3</b><span>DDPG 的三处修补：两个 Critic 取小的那个，Actor 隔一次才学，目标里的动作也抖一抖，都是为了别把分猜高。</span></div>
+    <div><b>SAC</b><span>策略重新带上概率，奖励里多加一份“别太死板”的分，试得更开。</span></div>
+  </div>
+</div>
+</div>
+<div class="route">
+  <h2>强化学习这条线</h2>
+  <p>按强化学习自己的脉络排，参照《强化学习快速入门与实战》和 3D 实验台：先一步决策，再一串决策；先价值方法，再策略方法，最后到大模型。每一层只多一两个零件。</p>
+  <div class="crs">
+    <h3>基础：从一步决策到一串决策</h3>
+    <a href="layer0-bandit.html"><b>第0层</b><span><i>多臂老虎机</i>：Q ← Q + α(r − Q)，ε-贪心，5 座岛。<em>第 05 讲。</em></span></a>
+    <a href="layer1-explore.html"><b>第1层</b><span><i>更聪明的探索：UCB 和汤普森采样</i>：不确定性加分、钟形信念和抽样，同一排岛，比谁的后悔值涨得慢。<em>第 05 讲 · 实验台「汤普森采样」。</em></span></a>
+    <a href="layer2-mdp.html"><b>第2层</b><span><i>一串决策：MDP 和回报</i>：状态、转移、折扣 γ，G = r₁ + γr₂ + γ²r₃ + …，回报取平均是价值 V(s)，一条石板走廊。<em>第 01 讲。</em></span></a>
+    <a href="layer3-dp.html"><b>第3层</b><span><i>知道规则就能算：动态规划</i>：贝尔曼方程、策略评估和改进、策略迭代、价值迭代，课程那张 3 × 4 网格。<em>第 01、04 讲。</em></span></a>
+    <a href="layer4-mc-td.html"><b>第4层</b><span><i>不知道规则就去试：蒙特卡洛和 TD</i>：走完倒着算回报 vs 走一步就自举，TD 误差 δ，偏差和方差，还是那张网格。<em>第 02、04 讲。</em></span></a>
+    <h3>价值线：从 Q 表到神经网络</h3>
+    <a href="layer5-q-sarsa.html"><b>第5层</b><span><i>边走边学怎么走：Q-learning 和 SARSA</i>：每格四根 Q 小柱，目标取下一格最大的 Q 还是下一步真正要做的那个，悬崖边学出两条路。<em>第 02 讲 · 实验台「Q-learning 石柱」。</em></span></a>
+    <a href="layer6-linear.html"><b>第6层</b><span><i>表存不下：线性近似</i>：地面变滑，位置是两个实数；32 个特征 φ(s)，Q(s, ·) = Wφ(s)，更新是外积 αδφᵀ，讲泛化和特征宽度。<em>第 02 讲。</em></span></a>
+    <a href="layer7-dqn.html"><b>第7层</b><span><i>DQN：让网络自己学特征</i>：两个数进、32 个 ReLU、四个 Q 出，反向传播一步改两层；经验回放、目标网络，拿掉目标网络 Q 值会炸；max 的高估和 Double。<em>第 02、06 讲 · 实验台「DQN 神经网络」。</em></span></a>
+    <h3>策略线：直接学策略</h3>
+    <a href="layer8-reinforce.html"><b>第8层</b><span><i>直接学概率：REINFORCE</i>：同样的 32 个特征，输出过 softmax 变成四个方向的概率；走完一局倒着算回报 G，∇log π · G 推一把，就是按回报加权的交叉熵；一局估出来的坡度有多抖。<em>第 07 讲。</em></span></a>
+    <a href="layer9-actor-critic.html"><b>第9层</b><span><i>请一个打分的：Actor-Critic</i>：多一行 32 个数估 V(s)，TD 误差 r + V(s′) − V(s) 就是优势，同一个优势教 Actor 和 Critic，每 32 步学一次，不用等走完；GAE 的 λ 在两头之间调，看偏差和方差。<em>第 03、08 讲。</em></span></a>
+    <a href="layer10-trpo.html"><b>第10层</b><span><i>每次只许改这么多：重要性采样和 TRPO</i>：乘上概率比 π新 / π旧，同一批 128 步能反复学，可是会学过头；用 KL 量新旧走法差多远，自然梯度挑方向，步长和回退保证不超过 δ。<em>第 09、10 讲。</em></span></a>
+    <a href="layer11-ppo.html"><b>第11层</b><span><i>改够了就停：PPO</i>：概率比改到 1 ± ε 就不再给好处，一行裁剪换掉自然梯度和来回查，同一批放心反复学；石板路上和 TRPO 比，再换成小车立杆和两张小网络。<em>第 11 讲 · 实验台「PPO 裁剪曲面」。</em></span></a>
+    <h3>大模型时代</h3>
+    <a href="layer12-rlhf.html"><b>第12层</b><span><i>照着人的喜好改：RLHF</i>：一个 3 万参数的小模型写诗，先跟着人写的学，再从“两句挑一句”学出奖励模型，最后用 PPO 一个字一步去改；奖励里扣 KL，不扣就会钻空子。<em>第 13 讲。</em></span></a>
+    <a href="layer13-dpo-grpo.html"><b>第13层</b><span><i>各省一样：DPO 和 GRPO</i>：DPO 不学奖励模型，拿标注对直接改策略；GRPO 不要 Critic，同一个上句写八句互相比；奖励能用规矩算时，奖励模型也不要了。<em>第 11、12 讲。</em></span></a>
+    <a href="summary.html"><b>汇总层</b><span><i>算法地图</i>：十四层走一遍，每一步修了上一步的什么毛病；四个念头怎么一路变样；七种学法在同一条路上一起跑；再回答几个问题挑一种。<em>全课 · 算法选型速查。</em></span></a>
+    <h3>支线：现实里的难题（可以穿插着做）</h3>
+    <a href="branch-mcts.html"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯；井字棋里看树怎么长歪，再和它下四子棋。<em>第 04 讲，接在第3层后面。</em></span></a>
+    <p class="here"><b>支线</b><span><i>连续动作：DDPG</i>：两关节机械臂，Actor 直接说使多大劲，沿着 Critic 那座山往上挪；和切成格子的 DQN、PPO 比（这一页）。<em>第 15、21 讲，接在第9层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>模仿学习和逆向 RL</i>：行为克隆、DAgger、从专家示范反推奖励。<em>第 14 讲，接在第7层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只用旧数据，压住数据外动作的 Q 值。<em>第 16–18 讲，接在第7层后面。</em></span></p>
+  </div>
+</div>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="ddpg/ddpg-data.js"></script>
+<script src="nnviz/nnviz.js"></script>
+<script src="mvworld/mvworld.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const fmt=NV.fmt,tx=NV.tx,live=NV.live,par=v=>v<0?`(${tx(v)})`:tx(v);
+const int=v=>Math.round(v).toLocaleString('en-US').replace(/-/,'−');
+
+/* ---------- 两关节机械臂（和 ref/ddpg.py 对应，随机数用 NV.rng、NV.gauss） ---------- */
+const LA=1,LB=.8,TM=50,DS=6,DA=2,HN=64;                       // 大臂、小臂多长；一局 50 步；看到 6 个数，出 2 个力；每层 64 个 ReLU
+const clip1=v=>Math.max(-1,Math.min(1,v));
+const tipOf=s=>[LA*Math.cos(s.a)+LB*Math.cos(s.a+s.b),LA*Math.sin(s.a)+LB*Math.sin(s.a+s.b)];
+function newArm(r){const R=.4+1.2*Math.sqrt(r()),p=2*Math.PI*r();return {a:2*Math.PI*r()-Math.PI,b:2*Math.PI*r()-Math.PI,u:0,v:0,g:[R*Math.cos(p),R*Math.sin(p)]}}
+/* 它看到的：小臂弯了多少、两个关节转多快、手离目标差多少（站在大臂的方向上看，整张桌子转一圈都一样） */
+function look(s){const t=tipOf(s),dx=s.g[0]-t[0],dy=s.g[1]-t[1],c=Math.cos(s.a),z=Math.sin(s.a);return [Math.cos(s.b),Math.sin(s.b),2*s.u,2*s.v,c*dx+z*dy,c*dy-z*dx]}
+const gapOf=s=>{const t=tipOf(s);return Math.hypot(s.g[0]-t[0],s.g[1]-t[1])};
+function move(s,a){const u=.8*s.u+.1*clip1(a[0]),v=.8*s.v+.1*clip1(a[1]),n={a:s.a+u,b:s.b+v,u,v,g:s.g};return [n,-gapOf(n)]}   // 有惯性：速度留八成，再加上这一下的力；奖励是离目标多远的负数
+/* 手写的控制器，当标准答案用：算出两个关节该转到哪，挑近的那种弯法，再按速度提前刹车 */
+const wrapPi=x=>{x=(x+Math.PI)%(2*Math.PI);if(x<0)x+=2*Math.PI;return x-Math.PI};
+function byHand(s){const d=Math.hypot(...s.g),c=clip1((d*d-LA*LA-LB*LB)/(2*LA*LB)),p=Math.atan2(s.g[1],s.g[0]);let B=null;for(const k of [1,-1]){const b=k*Math.acos(c),e=[wrapPi(p-Math.atan2(LB*Math.sin(b),LA+LB*Math.cos(b))-s.a),wrapPi(b-s.b)],m=Math.max(Math.abs(e[0]),Math.abs(e[1]));if(!B||m<B.m)B={m,e}}return [clip1(6*B.e[0]-8*s.u),clip1(6*B.e[1]-8*s.v)]}
+/* ---------- 小网络：两层 ReLU，反向传播手写。out 是 1 时最后套一层 tanh ---------- */
+class Net{
+  constructor(sz,out,r){this.sz=sz;this.out=out;this.W=[];this.b=[];for(let l=0;l<sz.length-1;l++){const n=sz[l],m=sz[l+1],w=new Float64Array(n*m),s=l===sz.length-2?.1/Math.sqrt(n):Math.sqrt(2/n);for(let i=0;i<w.length;i++)w[i]=r?NV.gauss(r)*s:0;this.W.push(w);this.b.push(new Float64Array(m))}}
+  copy(){const c=new Net(this.sz,this.out);this.W.forEach((w,l)=>c.W[l].set(w));this.b.forEach((w,l)=>c.b[l].set(w));return c}
+  run(X,B=1){this.H=[X];let h=X;const K=this.W.length;for(let l=0;l<K;l++){const n=this.sz[l],m=this.sz[l+1],w=this.W[l],b=this.b[l],o=new Float64Array(B*m),L=l===K-1;for(let k=0;k<B;k++){const kn=k*n,km=k*m;for(let j=0;j<m;j++){let s=b[j],q=j*n,x=kn;for(let i=0;i<n;i++)s+=w[q++]*h[x++];o[km+j]=L?(this.out?Math.tanh(s):s):s>0?s:0}}this.H.push(o);h=o}return h}
+  /* G 是损失对输出的导数；返回每层的梯度，needX 时还返回对输入的导数 */
+  back(G,B,needX,needW=true){let g=G;const gW=[],gb=[];for(let l=this.W.length-1;l>=0;l--){const n=this.sz[l],m=this.sz[l+1],w=this.W[l],o=this.H[l+1],x=this.H[l],L=l===this.W.length-1,P=l>0||needX,p=P?new Float64Array(B*n):null,a=needW?new Float64Array(n*m):null,c=needW?new Float64Array(m):null;
+    for(let k=0;k<B;k++){const kn=k*n;for(let j=0;j<m;j++){const z=o[k*m+j];let e=g[k*m+j];if(L){if(this.out)e*=1-z*z}else if(z<=0)continue;if(!e)continue;const q=j*n;if(needW){c[j]+=e;for(let i=0;i<n;i++)a[q+i]+=e*x[kn+i]}if(P)for(let i=0;i<n;i++)p[kn+i]+=e*w[q+i]}}
+    if(needW){gW[l]=a;gb[l]=c}g=p}return {gx:g,gW,gb}}
+}
+class Adam{
+  constructor(net,lr){this.net=net;this.lr=lr;this.t=0;this.m=[...net.W,...net.b].map(w=>new Float64Array(w.length));this.v=this.m.map(w=>new Float64Array(w.length))}
+  step(g){this.t++;const G=[...g.gW,...g.gb],c1=1-Math.pow(.9,this.t),c2=1-Math.pow(.999,this.t);[...this.net.W,...this.net.b].forEach((p,q)=>{const d=G[q],m=this.m[q],v=this.v[q];for(let i=0;i<p.length;i++){m[i]=.9*m[i]+.1*d[i];v[i]=.999*v[i]+.001*d[i]*d[i];p[i]-=this.lr*m[i]/c1/(Math.sqrt(v[i]/c2)+1e-8)}})}
+}
+const follow=(T,N,tau)=>{for(const k of ['W','b'])T[k].forEach((w,l)=>{const n=N[k][l];for(let i=0;i<w.length;i++)w[i]+=tau*(n[i]-w[i])})};   // 影子往新网络挪一点点
+/* ---------- DDPG ---------- */
+const CFG={gamma:.9,tau:.01,sigma:.2,B:32,lrA:.001,lrC:.002,warm:500,seed:1};
+function newD(o){const c=Object.assign({},CFG,o),r=NV.rng(c.seed),A=new Net([DS,HN,HN,DA],1,r),Q=new Net([DS+DA,HN,HN,1],0,r);return {c,r,rb:NV.rng(c.seed+1000),A,Q,At:A.copy(),Qt:Q.copy(),oA:new Adam(A,c.lrA),oQ:new Adam(Q,c.lrC),pool:[],n:0,ep:0,t:0,G:0,s:newArm(r),rets:[]}}
+const withA=(X,U,B)=>{const Z=new Float64Array(B*(DS+DA));for(let k=0;k<B;k++){for(let i=0;i<DS;i++)Z[k*(DS+DA)+i]=X[k*DS+i];for(let j=0;j<DA;j++)Z[k*(DS+DA)+DS+j]=U[k*DA+j]}return Z};
+function pickAct(L,x){if(L.n<L.c.warm)return {m:null,a:[2*L.r()-1,2*L.r()-1]};const m=L.A.run(Float64Array.from(x));return {m:[m[0],m[1]],a:[clip1(m[0]+L.c.sigma*NV.gauss(L.r)),clip1(m[1]+L.c.sigma*NV.gauss(L.r))]}}
+function drawB(L){const B=L.c.B,X=new Float64Array(B*DS),U=new Float64Array(B*DA),X2=new Float64Array(B*DS),R=new Float64Array(B);for(let k=0;k<B;k++){const d=L.pool[Math.floor(L.rb()*L.pool.length)];X.set(d.x,k*DS);U.set(d.a,k*DA);X2.set(d.x2,k*DS);R[k]=d.r}return {X,U,X2,R}}
+/* 往坡上推：dQ/da 从 Critic 传回来，接着传进 Actor */
+function pushA(L,X,B){const U=L.A.run(X,B),q=L.Q.run(withA(X,U,B),B),g=L.Q.back(new Float64Array(B).fill(-1/B),B,true,false).gx,ga=new Float64Array(B*DA);for(let k=0;k<B;k++)for(let j=0;j<DA;j++)ga[k*DA+j]=g[k*(DS+DA)+DS+j];L.oA.step(L.A.back(ga,B,false));return q}
+function learnD(L){
+  const {B,gamma,tau}=L.c,{X,U,X2,R}=drawB(L),q2=L.Qt.run(withA(X2,L.At.run(X2,B),B),B),y=R.map((r,k)=>r+gamma*q2[k]);   // 目标：max 换成影子 Actor 会出的力
+  const q=L.Q.run(withA(X,U,B),B),G=q.map((v,k)=>2*(v-y[k])/B);let loss=0;for(let k=0;k<B;k++)loss+=(q[k]-y[k])**2/B;L.oQ.step(L.Q.back(G,B,false));
+  pushA(L,X,B);follow(L.Qt,L.Q,tau);follow(L.At,L.A,tau);return loss;
+}
+/* 走一步，学一次 */
+function stepD(L){const s=L.s,x=look(s),{m,a}=pickAct(L,x),[s2,r]=move(s,a);L.pool.push({x,a,r,x2:look(s2)});L.n++;L.t++;L.G+=r;const loss=L.n>L.c.warm?learnD(L):null,end=L.t>=TM;
+  const rec={s,x,m,a,r,s2,loss,t:L.t,end,G:L.G};L.s=s2;if(end){L.rets.push(L.G);L.ep++;L.t=0;L.G=0;L.s=newArm(L.r)}return rec}
+/* 考试：20 局固定的题，不加噪声。返回平均每局得几分、最后 10 步平均离目标不到 0.1 的有几成 */
+const EXAM=(()=>{const r=NV.rng(999);return [...Array(20)].map(()=>newArm(r))})();
+const useNet=A=>s=>A.run(Float64Array.from(look(s)));
+function examD(pi){let G=0,ok=0;for(const s0 of EXAM){let s=s0,d=0;for(let t=0;t<TM;t++){let r;[s,r]=move(s,pi(s));G+=r;if(t>=TM-10)d-=r/10}if(d<.1)ok++}return [G/20,ok/20]}
+/* Critic 猜的分，和真的走一遍（先出这个力，后面照 Actor 的来）得的分 */
+const guessQ=(L,s,a)=>L.Q.run(Float64Array.from([...look(s),...a]))[0];
+function realQ(A,s,a,gamma){let g=1,G=0;const K=Math.ceil(Math.log(.002)/Math.log(gamma));for(let t=0;t<K;t++){let r;[s,r]=move(s,t?A.run(Float64Array.from(look(s))):a);G+=g*r;g*=gamma}return G}
+/* ---------- 步骤 ---------- */
+let cur=0,S=null,timers=[],quiet=false,training=false,HOLD=false,acc=0;
+const JN=['大臂','小臂'],MN=21,int0=v=>Math.round(v).toLocaleString('en-US');
+const POSE0={a:-3.8,b:-1.24,u:-.34,v:.05,g:[-.22,1.56]};      // 讲解用的姿势：大臂正甩得快，该往回刹车
+let GK=3,SEED=1,GAM=.9,TAU=.01,SIG=.2,FAST=true,GHOST=true,WHOSE=10000,CMP=0;   // 切成几档；连着学的设定；看不看手写控制器；第 7 步用哪份网络；比哪一组
+let POSE=POSE0,L,DEMO=null,REC=null,CLOUD=[],REAL=null,LAG=[],HILL=[],RUN=null,LV=null,TR=null,PLAY=null,NTAR=0;
+const E={},P={},LK={},SNAP={};
+const st=()=>STEPS[cur],kind=()=>st().kind;
+/* 存好的几份网络 */
+function fill(n,b){const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);const a=new Float32Array(u.buffer);let k=0;[...n.W,...n.b].forEach(w=>{w.set(a.subarray(k,k+w.length));k+=w.length});return n}
+function snap(k){if(!SNAP[k]){const d=DDPG_DATA[k];SNAP[k]={A:fill(new Net([DS,HN,HN,DA],1),d.A),Q:fill(new Net([DS+DA,HN,HN,1],0),d.Q)}}return SNAP[k]}
+/* 讲解的几步从“学了 40 局”接着来：网络是存好的，池里的数据是拿它再走 10 局现攒的 */
+function demoL(){const D=DDPG_DATA[2000],X=newD({tau:TAU});fill(X.A,D.A);fill(X.Q,D.Q);fill(X.At,D.At);fill(X.Qt,D.Qt);X.n=2000;
+  for(let i=0;i<500;i++){const s=X.s,x=look(s),m=X.A.run(Float64Array.from(x)),a=[0,1].map(j=>clip1(m[j]+.2*NV.gauss(X.r))),[s2,r]=move(s,a);X.pool.push({x,a,r,x2:look(s2)});X.s=s2;if(++X.t>=TM){X.t=0;X.s=newArm(X.r)}}
+  LAG=[];HILL=[];X.k=0;return X}
+const muAt=(N,s)=>{const m=N.run(Float64Array.from(look(s)));return [m[0],m[1]]};
+const qAt=(N,s,a)=>N.run(Float64Array.from([...look(s),...a]))[0];
+/* 整座山：姿势不动，两个力从 −1 到 1 各扫 21 档 */
+const GX=new Float64Array(MN*MN*(DS+DA));
+function scan(N,s){const x=look(s);for(let i=0,k=0;i<MN;i++)for(let j=0;j<MN;j++,k++){const o=k*(DS+DA);for(let d=0;d<DS;d++)GX[o+d]=x[d];GX[o+DS]=i/10-1;GX[o+DS+1]=j/10-1}return N.run(GX,MN*MN)}
+const cellA=k=>[Math.floor(k/MN)/10-1,k%MN/10-1],argTop=q=>{let b=0;for(let i=1;i<q.length;i++)if(q[i]>q[b])b=i;return b};
+const onGrid=k=>{const g=20/(GK-1);return Math.floor(k/MN)%g===0&&k%MN%g===0};
+const bestGrid=q=>{let b=-1;for(let i=0;i<q.length;i++)if(onGrid(i)&&(b<0||q[i]>q[b]))b=i;return b};
+/* 坡：Critic 对两个力求导 */
+function slope(Lx,s,a){Lx.Q.run(Float64Array.from([...look(s),...a]));const g=Lx.Q.back(new Float64Array([1]),1,true,false).gx;return [g[DS],g[DS+1]]}
+/* 走一步的账：y = r + γ Q′(s′, μ′(s′)) */
+function ledger(Lx,s,a){const [s2,r]=move(s,a),a2=muAt(Lx.At,s2),q2=qAt(Lx.Qt,s2,a2),q=qAt(Lx.Q,s,a),y=r+Lx.c.gamma*q2;return {s,s2,a,r,a2,q2,q,y,d:q-y}}
+function pushK(k){for(let i=0;i<k;i++){const {X}=drawB(L);pushA(L,X,L.c.B);L.k++}HILL.push([L.k,qAt(L.Q,POSE,muAt(L.A,POSE)),examD(useNet(L.A))[0]])}
+function lagK(k){for(let i=0;i<k;i++){learnD(L);L.k++;if(L.k%4===0||k===1)LAG.push([L.k,muAt(L.A,POSE),muAt(L.At,POSE)])}}
+
+const mainN=()=>kind()==='run'?RUN:kind()==='all'||kind()==='play'?LV:L;
+const ST={"ddpg":[-74.5,-20.2,-14.6,-12.7,-11.5,-10.5,-9.8,-9.5,-8.8,-8.7,-8.5,-8.3,-8.2,-7.9,-7.9,-7.8,-7.5,-7.5,-7.3,-7.3],"dqn3":[-76.0,-18.0,-15.2,-14.3,-12.5,-11.8,-11.2,-10.6,-10.1,-9.7,-9.7,-9.5,-9.4,-8.9,-9.1,-8.7,-8.6,-8.6,-8.7,-8.1],"dqn5":[-73.0,-27.7,-18.0,-15.1,-13.6,-12.8,-12.2,-11.7,-11.1,-10.6,-10.4,-10.2,-9.9,-9.5,-9.3,-9.2,-9.3,-9.3,-9.1,-8.8],"ppo":[-52.1,-35.1,-26.7,-22.2,-18.5,-15.9,-14.0,-13.1,-12.2,-11.6,-11.1,-10.8,-10.4,-10.2,-10.0,-9.8,-9.8,-9.6,-9.4,-9.3],"s0":[-74.5,-20.3,-16.0,-15.8,-14.3,-13.5,-12.4,-12.1,-11.1,-10.7,-10.5,-10.0,-9.9,-9.7,-9.5,-9.3,-9.1,-8.7,-8.6,-8.6],"g99":[-74.5,-19.9,-14.9,-13.7,-13.3,-12.2,-11.5,-11.5,-10.6,-10.3,-10.2,-9.8,-9.2,-9.2,-9.0,-9.1,-8.7,-8.7,-8.7,-8.3],"g99t1":[-74.5,-37.6,-31.7,-25.6,-27.8,-35.2,-35.5,-32.3,-33.1,-32.4,-33.2,-31.2,-31.8,-35.7,-40.8,-40.0,-40.1,-40.0,-43.5,-46.8],"td3":[-74.5,-28.1,-14.8,-12.9,-11.2,-10.8,-10.2,-9.7,-9.3,-9.1,-8.9,-8.6,-8.3,-8.1,-8.1,-8.1,-7.7,-7.7,-7.6,-7.7],"tau1":[-74.5,-25.7,-17.2,-15.1,-13.4,-12.3,-11.5,-10.7,-10.5,-10.2,-9.7,-9.3,-9.2,-9.0,-8.8,-8.8,-8.6,-8.6,-8.3,-8.3]};   // 20 个种子的平均，每 500 步一个点
+const STEPS=[
+{t:'全程总览',all:1,on:['arm','mt','nA','nC'],kind:'all',
+ d:'前面的动作都是几个里挑一个。机械臂不一样：两个关节各使多大劲，是 −1 到 1 之间随便一个数。DDPG 分两个角色：Actor 看一眼姿势，直接说出两个力；Critic 看着姿势和这两个力，猜一共能得几分。左边是机械臂，要把手伸进发光的圈；右边那座山是 Critic 心里的分，左右是大臂的力，前后是小臂的力，越高越好。绿球是 Actor 现在说的力，它要学的就是往山顶挪。',
+ f:()=>['a=\\mu(s)','\\theta\\leftarrow\\theta+\\alpha\\,\\nabla_{\\!a}Q(s,a)\\,\\nabla_{\\!\\theta}\\,\\mu(s)'],
+ fw:'第 1 步看为什么挑不出最大的；第 2 到 5 步一次讲一个零件；第 6 步从头学一遍；最后你来放目标。'},
+{t:'动作是连续的，挑不出最大',on:['arm','mt'],kind:'grid',
+ d:'第7层的 DQN 要把每个动作的 Q 都算出来，挑最大的。力是连续的，有无数个，没法一个个比。一个办法是切成几档：每个关节三档，两个关节九种组合，就是亮着的那几根。两个关节还行，真的机械臂常有七个关节，三档就是 2,187 种，十一档是一千九百多万种。切少了，又够不着真正的山顶。',
+ f:()=>['\\max_a Q(s,a)\\;\\text{：}a\\text{ 有无数个}'],
+ fw:'能不能不挑，直接有人告诉我该使多大劲？'},
+{t:'Actor：直接说使多大劲',on:['arm','mt','nA'],kind:'actor',
+ d:'看到的 6 个数进去，过两层、每层 64 个 ReLU，最后套一层 tanh 压到 −1 到 1，出来就是两个关节的力。它和第8层不一样，不给概率：同一个姿势，永远说同一个答案，所以叫确定性策略。可总说一样的，就碰不到新东西，所以训练时在上面加一点随机的抖动，去旁边试试。绿球周围那一片小点，就是抖出来的。',
+ f:()=>['a=\\mu(s)+\\varepsilon,\\quad\\varepsilon\\sim\\mathcal N(0,\\sigma^2)',...(DEMO?[`\\text{大臂：}${live(DEMO.m[0])}${DEMO.a?`\\;\\to\\;${live(DEMO.a[0])}`:''}`,`\\text{小臂：}${live(DEMO.m[1])}${DEMO.a?`\\;\\to\\;${live(DEMO.a[1])}`:''}`]:[])],
+ fw:'说得对不对，它自己不知道，要有人打分。'},
+{t:'Critic：给这一下打分',on:['arm','mt','nC'],kind:'critic',
+ d:'Critic 看姿势，也看这两个力，猜从这里开始一共能得几分。右边整座山都是它猜的：姿势不动，把两个力从 −1 到 1 扫一遍。教它的目标和 DQN 只差一处：DQN 要在下一步的动作里挑最大的，这里挑不了，就问影子 Actor 下一步会使多大劲，拿那个力的分来用。',
+ f:()=>['y=r+\\gamma\\,Q\'\\big(s\',\\,\\mu\'(s\')\\big)',...(REC?[`y=${tx(REC.r)}+${fmt(L.c.gamma,1)}\\times${par(REC.q2)}=${live(REC.y)}`,`Q-y=${tx(REC.q)}-${par(REC.y)}=${live(REC.d)}`]:[])],
+ fw:'山猜得像不像？这条机械臂没有一点随机，先出这个力、后面照 Actor 的来，走一遍就知道真能得几分。按一下按钮，看真的山。'},
+{t:'沿着坡往上推',on:['arm','mt','nA','nC'],kind:'push',
+ d:'山有坡，就知道往哪边使劲更好。让 Critic 对两个力求导，得到一支箭头：大臂该加还是该减，小臂呢。接着往回传，传进 Actor 的权重，让它下次说的数往坡上挪一点。整条路就是一次反向传播，Critic 自己的权重这时候不动。和第8、9层比一比：那边只知道这一下好不好，这里还知道往哪边改会更好。',
+ f:()=>['\\nabla_\\theta J=\\nabla_{\\!a}Q(s,a)\\,\\nabla_{\\!\\theta}\\,\\mu(s)',...(DEMO?[`\\dfrac{\\partial Q}{\\partial a}=\\big(${live(DEMO.g[0])},\\;${live(DEMO.g[1])}\\big)`]:[])],
+ fw:'只推 Actor、不教 Critic 会怎样？多推几十下看看：猜的分接着涨，真考的分却往下掉。Critic 只熟悉走过的地方，跑远了它就是瞎猜，所以两个要一起学。'},
+{t:'两个旧零件：回放池和影子',on:['arm','mt'],kind:'lag',
+ d:'两样都从第7层搬来。走过的每一步都放进池里，每次随便抽 32 条一起学，旧数据能反复用。影子（目标网络）换了个跟法：DQN 隔 200 步照抄一次，这里每学一次，影子只往新网络挪 1%。灰球是影子 Actor，慢慢跟着绿球走，教 Critic 的目标就不会跟着自己乱跳。',
+ f:()=>['\\theta\'\\leftarrow\\theta\'+\\tau\\,(\\theta-\\theta\')',`\\tau=${live(TAU,TAU<1?2:0)}`],
+ fw:'影子有多要紧？第 6 步把 γ 调到 0.99、τ 调到 1 试试，看 Critic 猜能得几分。'},
+{t:'从头学一遍',on:['arm','mt'],kind:'run',
+ d:'前 10 局乱动，攒点数据；之后每走一步学一次。每 10 局考一次：固定的 20 道题，不加抖动。一动不动是 −75.5 分，手写的控制器（先用三角函数算好该弯到哪，再按速度提前刹车）是 −5.1 分。跑 20 组随机数，第一次考过 −10 分，中位数是 3,500 步，也就是 70 局。',
+ f:()=>['\\text{奖励}=-\\,\\text{手离目标多远}','\\text{每走一步学一次，抽 32 条}'],
+ fw:'下面的图可以换着看：和切成格子的 DQN、第11层的 PPO 比，或者拿掉一个零件。'},
+{t:'你来放目标',on:['arm','mt'],kind:'play',
+ d:'点桌面上任意一处，把目标放过去。这道题它没有见过，照样会伸手，学的不是一道题的答案，是看到什么该使多大劲。灰色的半透明手臂是手写的控制器，做的是同一道题。换成只学了 20 局、40 局的网络，看看它是怎么一点点学会刹车的。',
+ f:()=>['a=\\mu(s)\\quad\\text{不加抖动}'],
+ fw:'支线 DDPG 到这里结束。后来的 TD3、SAC 都是从它长出来的：两个 Critic 取小的那个，或者干脆让策略重新带上概率。'}
+];
+const onAt=(g,i)=>STEPS[i].on.includes(g);
+/* ---------- 面板里的图 ---------- */
+const press=(sel,f)=>$$(sel).forEach(e=>{const on=f(e);e.classList.toggle('on',on);e.setAttribute('aria-pressed',on)});
+const BL='#38BDF8',OR='#F97316',GN='#00F2A9',GY='#94A3B8',MG='#F43F5E';
+const put=(id,H,h)=>{const e=$(id);e.setAttribute('viewBox',`0 0 300 ${H}`);e.innerHTML=h};
+const T=(x,y,t,o={})=>`<text x="${x}" y="${y}" fill="${o.c||GY}" ${o.a?`text-anchor="${o.a}"`:''} style="font-size:${o.s||12}px;${o.b?'font-weight:600':''}">${t}</text>`;
+const big=v=>Math.abs(v)<1000?fmt(v,1):(v<0?'−':'')+(Math.abs(v)>=1e4?fmt(Math.abs(v)/1e4,1)+' 万':int0(Math.abs(v)));
+/* 第 1 步：关节越多，组合越多 */
+function drawGrid(){
+  const J=[1,2,3,6,7],mx=Math.log10(11**7);let h=T(0,12,'几个关节')+T(70,12,`每个关节 ${GK} 档，一共几种动作`);J.forEach((j,i)=>{const n=GK**j,w=Math.log10(n)/mx*130,y=22+i*24,on=j===2;h+=T(18,y+13,j,{c:on?GN:'#CBD5E1',b:on})+`<rect x="70" y="${y+2}" width="${Math.max(2,w)}" height="14" rx="2" fill="${on?GN:'#64748B'}"/>`+T(78+w,y+13,int0(n),{c:'#E2E8F0'})});put('#gdS',146,h);
+  const q=E.q;if(!q)return;const a=argTop(q),b=bestGrid(q);$('#gdN').innerHTML=`这个姿势下，${GK*GK} 根里最高的是 ${fmt(q[b])} 分，整座山最高 ${fmt(q[a])} 分，${q[a]-q[b]<.005?'正好够着了山顶':`差 ${fmt(q[a]-q[b])}`}。`;
+}
+/* 第 2 步：看到什么，说了什么 */
+const SEE=['cos 小臂弯了多少','sin 小臂弯了多少','大臂转多快 × 2','小臂转多快 × 2','目标在前方多远','目标在左边多远'];
+function row(y,n,v,sc,o={}){const X=196,w=Math.min(1,Math.abs(v)/sc)*52;return T(0,y+13,n,{c:o.n||'#CBD5E1'})+`<line x1="${X}" x2="${X}" y1="${y}" y2="${y+18}" stroke="#334155"/><rect x="${v<0?X-w:X}" y="${y+2}" width="${Math.max(1,w)}" height="13" rx="2" fill="${o.c||(v<0?OR:BL)}"/>`+T(298,y+13,fmt(v,o.d===undefined?2:o.d),{a:'end',c:o.t||'#E2E8F0'})}
+function drawActor(){
+  const x=look(POSE);let h=T(0,12,'进去：看到的 6 个数');x.forEach((v,i)=>h+=row(20+i*22,SEE[i],v,1.5));h+=T(0,170,'出来：两个力');JN.forEach((n,j)=>h+=row(178+j*22,n+'的力',DEMO.m[j],1,{c:GN}));
+  if(DEMO.a)JN.forEach((n,j)=>h+=row(226+j*22,`抖一下以后，${n}`,DEMO.a[j],1,{c:GY}));put('#acS',DEMO.a?272:224,h);
+}
+/* 第 3 步：一笔账 */
+function drawCritic(){
+  const r=REC,R=[['出这一下，得到 r',r.r],['下一步影子会出的力',null],['影子 Critic 给它打 Q′',r.q2],[`目标 y = r + ${fmt(L.c.gamma,1)} × Q′`,r.y,1],['Critic 现在猜 Q',r.q],['差多少 Q − y',r.d,1]];
+  put('#crS',R.length*26+4,R.map(([n,v,b],i)=>{const y=4+i*26;return T(0,y+13,n,{c:b?GN:'#CBD5E1',b})+T(298,y+13,v===null?`${fmt(r.a2[0])}，${fmt(r.a2[1])}`:fmt(v),{a:'end',c:b?GN:'#E2E8F0',b})+(i<R.length-1?`<line x1="0" x2="300" y1="${y+20}" y2="${y+20}" stroke="#1E293B"/>`:'')}).join(''));
+  const q=E.q,z=REAL;$('#crN').innerHTML=z&&z.n>=MN?(()=>{const a=argTop(q),b=argTop(z.q),A=cellA(a),B=cellA(b);return `Critic 猜的山顶在（${fmt(A[0],1)}，${fmt(A[1],1)}），真走出来的山顶在（${fmt(B[0],1)}，${fmt(B[1],1)}）。真的分在 ${fmt(Math.min(...z.q))} 到 ${fmt(z.q[b])} 之间，它猜的在 ${fmt(Math.min(...q))} 到 ${fmt(q[a])} 之间：${POSE===POSE0?'坡的朝向学对了，分整体猜高了一点。':'只学了 40 局，有的姿势猜得准，有的还差得远。'}`})():'现在看到的是 Critic 猜的山。';
+  $('#bReal').textContent=z?(z.on?'换回 Critic 猜的山':'看真的山'):'看真的山';
+}
+/* 折线：几条线共用一个横轴 */
+function lines(id,H,series,o){
+  const X0=34,X1=o.x1||292,Y0=H-22,Y1=12,x=t=>X0+(t-o.t0)/(o.t1-o.t0||1)*(X1-X0),y=v=>Y0-(Math.max(o.lo,Math.min(o.hi,v))-o.lo)/(o.hi-o.lo||1)*(Y0-Y1);
+  let h=(o.ticks||[o.lo,o.hi]).map(v=>`<line x1="${X0}" x2="${X1}" y1="${y(v)}" y2="${y(v)}" stroke="#1E293B"/>`+T(X0-5,y(v)+4,o.f(v),{a:'end',s:11,c:'#64748B'})).join('')+(o.xt||[]).map(([t,s])=>T(x(t),H-6,s,{a:t===o.t1?'end':t===o.t0?'start':'middle',s:11,c:'#64748B'})).join('');
+  series.forEach(s=>{if(s.band)h+=`<polygon points="${s.band.map(([t,a])=>x(t).toFixed(1)+','+y(a).toFixed(1)).join(' ')} ${[...s.band].reverse().map(([t,,b])=>x(t).toFixed(1)+','+y(b).toFixed(1)).join(' ')}" fill="${s.c}" opacity=".16"/>`;if(s.p.length>1)h+=`<polyline points="${s.p.map(([t,v])=>x(t).toFixed(1)+','+y(v).toFixed(1)).join(' ')}" fill="none" stroke="${s.c}" stroke-width="${s.w||2}" stroke-linejoin="round" ${s.dash?'stroke-dasharray="4 3"':''}/>`;else if(s.p.length)h+=`<circle cx="${x(s.p[0][0])}" cy="${y(s.p[0][1])}" r="3" fill="${s.c}"/>`});
+  if(o.names){const N=series.filter(s=>s.n&&s.p.length).map(s=>({s,y:y(s.p[s.p.length-1][1])})).sort((a,b)=>a.y-b.y);for(let i=1;i<N.length;i++)if(N[i].y-N[i-1].y<13)N[i].y=N[i-1].y+13;const ov=N.length?N[N.length-1].y-(Y0+2):0;if(ov>0)N.forEach(n=>n.y-=ov);N.forEach(n=>h+=T(X1+5,n.y+4,n.s.n,{c:n.s.c,s:11,b:n.s.w>2}))}
+  put(id,H,h+(o.extra?o.extra(x,y):''));
+}
+const span=a=>{let lo=Math.min(...a),hi=Math.max(...a);const m=Math.max(.05,(hi-lo)*.12);return [lo-m,hi+m]};
+function drawPush(){
+  const q=HILL.map(h=>[h[0],h[1]]),e=HILL.map(h=>[h[0],h[2]]),t1=Math.max(20,L.k),a=span(q.map(v=>v[1])),b=span(e.map(v=>v[1])),xt=[[0,'0'],[t1,`推了 ${t1} 下`]];
+  lines('#phQ',92,[{p:q,c:GN}],{t0:0,t1,lo:a[0],hi:a[1],f:v=>fmt(v),xt});lines('#phE',92,[{p:e,c:OR}],{t0:0,t1,lo:b[0],hi:b[1],f:v=>fmt(v,1),xt});
+}
+function drawLag(){
+  const t1=Math.max(40,L.k),t0=Math.max(0,t1-400),D=LAG.filter(l=>l[0]>=t0),xt=[[t0,t0?String(t0):'0'],[t1,`学了 ${t1} 次`]];[0,1].forEach(j=>{const s=span([...D.flatMap(l=>[l[1][j],l[2][j]])]);lines('#lg'+j,92,[{p:D.map(l=>[l[0],l[1][j]]),c:GN},{p:D.map(l=>[l[0],l[2][j]]),c:'#CBD5E1'}],{t0,t1,lo:s[0],hi:s[1],f:v=>fmt(v,1),xt})});
+}
+/* 第 6 步：考试的分，纵轴按对数，越往上越好 */
+const SETS=[['和别的学法比',[['ddpg','DDPG',GN,2.8],['dqn3','DQN 3 档',BL],['dqn5','DQN 5 档','#A78BFA'],['ppo','PPO',OR]]],['拿掉或改掉一样',[['ddpg','默认',GN,2.8],['s0','不抖动','#A78BFA'],['g99','γ = 0.99',BL],['g99t1','γ = 0.99，没影子',OR]]],['TD3',[['ddpg','DDPG',GN,2.8],['td3','TD3',BL],['tau1','没影子','#A78BFA']]]];
+const lg=v=>-Math.log10(Math.max(4,-v));
+function drawRun(){
+  $('#rnB').innerHTML=SETS.map(([n],i)=>`<button type="button" data-cm="${i}" class="${i===CMP?'on':''}" aria-pressed="${i===CMP}">${n}</button>`).join('');
+  const K=SETS[CMP][1],t1=Math.max(10000,RUN.n),ser=K.map(([k,n,c,w])=>({n,c,w,p:ST[k].map((v,i)=>[i*500+500,lg(v)]).slice(0,20)}));if(RUN.ex.length)ser.push({c:'#F8FAFC',w:2,p:RUN.ex.map(e=>[e[0],lg(e[1])])});
+  lines('#rnS',186,ser,{t0:0,t1,x1:CMP===1?196:226,lo:lg(-80),hi:lg(-4),ticks:[-5,-10,-20,-40,-75.5].map(lg),f:v=>'−'+Math.round(10**-v),xt:[[0,'0'],[t1/2,int0(t1/2)],[t1,int0(t1)+' 步']],names:1,extra:(x,y)=>`<line x1="34" x2="${CMP===1?196:226}" y1="${y(lg(-5.15))}" y2="${y(lg(-5.15))}" stroke="#94A3B8" stroke-dasharray="3 3"/>`+T(38,y(lg(-5.15))-3,'手写的控制器',{s:10})});
+  $('#rnN').innerHTML=['20 组随机数的平均。DQN 把每个关节的力切成 3 档或 5 档；PPO 从正态分布里抽动作，每 500 步学一次，用完就扔。第一次考过 −10 分要多少步，中位数：DDPG 3,500，DQN 4,500（3 档）和 5,500（5 档），PPO 8,000。','20 组随机数的平均。γ = 0.99 比 0.9 难学；再拿掉影子，20 组里崩了 11 组。','20 组随机数的平均。TD3 是后来的改良版，加了三处修补，在这条简单的机械臂上没看出好处。'][CMP]+(RUN.ex.length?' 白线是这一次。':'');
+  const g=RUN.gr;$('#rnG').innerHTML=g?`考试开局时，Critic 猜能得 <b>${big(g[0])}</b> 分，真走一遍是 <b>${big(g[1])}</b> 分。${g[0]>0?'<br>奖励永远是负数，它却猜能得正的分：目标跟着自己跑，越猜越高。':''}`:'';
+}
+function drawPlay(){
+  const D=PLAY?PLAY.d:[],H=PLAY?PLAY.h:[];lines('#plS',120,[{p:H.map((v,t)=>[t,v]),c:GY},{p:D.map((v,t)=>[t,v]),c:GN,w:2.6}],{t0:0,t1:TM,lo:0,hi:Math.max(1,...D,...H),f:v=>fmt(v,1),xt:[[0,'0'],[TM,'50 步']]});
+  $('#plN').innerHTML=PLAY?`手离目标多远。绿线是学出来的，这一局 <b>${fmt(PLAY.G,1)}</b> 分；灰线是手写的，<b>${fmt(PLAY.Gh,1)}</b> 分。`:'';
+}
+/* ---------- 读数和按钮 ---------- */
+function ui(force){
+  const k=kind(),set=(i,a,b)=>{$('#l'+i).textContent=a;$('#r'+i).textContent=b};
+  [['cGr','grid'],['cAc','actor'],['cCr','critic'],['cPu','push'],['cLg','lag'],['cRn','run'],['cPl','play']].forEach(([id,q])=>$('#'+id).hidden=k!==q);$('#cPose').hidden=!['grid','actor','critic','push'].includes(k);$('#cAll').hidden=k!=='all';
+  if(k==='all'||k==='play'){const a=TR?TR.a:null;set(1,'第几步',TR?TR.t:'—');set(2,'手离目标',TR?fmt(gapOf(TR.s)):'—');set(3,'大臂的力',a?fmt(a[0]):'—');set(4,'小臂的力',a?fmt(a[1]):'—');$('#status').textContent=k==='all'?'学了 200 局的网络，一局接一局地够目标。':PLAY&&!TR?'到时间了。点桌面，换个地方放目标。':'点桌面任意一处放目标。'}
+  else if(k==='run'){const e=RUN.ex[RUN.ex.length-1];set(1,'走了几局',int0(RUN.ep));set(2,'最近一次考试',e?fmt(e[1],1):'—');set(3,'最后停稳的',e?`${Math.round(e[2]*20)} / 20`:'—');set(4,'Critic 猜能得',RUN.gr?big(RUN.gr[0]):'—');$('#bRun').textContent=training?'暂停':RUN.n?'接着学':'开始学';$('#status').textContent=RUN.n<RUN.c.warm?(training?'前 10 局乱动，攒数据。':'还没开始。'):`走了 ${int0(RUN.n)} 步，也就学了 ${int0(RUN.n-RUN.c.warm)} 次。`}
+  else if(k==='lag'){const m=muAt(L.A,POSE),t=muAt(L.At,POSE);set(1,'学了几次',L.k);set(2,'绿球离灰球',fmt(Math.hypot(m[0]-t[0],m[1]-t[1])));set(3,'绿球的 Q',fmt(qAt(L.Q,POSE,m)));set(4,'池里有几条',int0(L.pool.length));$('#bLag').textContent=training?'暂停':'连着学';$('#status').textContent=TAU<1?'影子每次只挪 1%，要一百来次才跟得上。':'τ = 1：影子每次照抄，等于没有影子。'}
+  else{const gc=k==='grid'&&E.q?(E.sel!=null?E.sel:bestGrid(E.q)):null,m=gc!==null?cellA(gc):DEMO?DEMO.m:[0,0],q=qAt(L.Q,POSE,m),top=E.q?argTop(E.q):0;set(1,'大臂的力',fmt(m[0]));set(2,'小臂的力',fmt(m[1]));set(3,'绿球猜几分',fmt(q));set(4,'山顶几分',E.q?fmt(E.q[top]):'—');
+    $('#status').textContent=k==='grid'?`亮着的是 ${GK} 档 × ${GK} 档。点一根柱子，看机械臂使这个力会怎样。`:k==='actor'?(POSE===POSE0?'这个姿势，大臂正甩得快，该往回使劲刹车。':'换了一个姿势。'):k==='critic'?(REAL&&REAL.on?(REAL.n<MN?'正在一排一排真的走……':'这是真走出来的山。'):'学了 40 局的 Critic 猜的山。'):L.k?`推了 ${L.k} 下。绿球的分 ${fmt(HILL[0][1])} → ${fmt(q)}，考试 ${fmt(HILL[0][2],1)} → ${fmt(HILL[HILL.length-1][2],1)}。`:'箭头指着坡最陡的方向。'}
+  if(force||!training||NV.clock()-lastPanel>.25)panel();
+}
+/* ---------- 面板 ---------- */
+let lastPanel=0;
+function panel(){
+  lastPanel=NV.clock();const s=st(),k=s.kind;
+  $('#cnt').textContent=cur?`第 ${cur} 步 / 共 ${STEPS.length-1} 步`:'总览';$('#st').textContent=s.t;$('#sd').textContent=s.d;
+  ['grid','actor','critic','push','lag','run','play'].forEach((q,i)=>$('#w'+(i+1)).hidden=k!==q);
+  if(k==='grid')drawGrid();if(k==='actor')drawActor();if(k==='critic')drawCritic();if(k==='push')drawPush();if(k==='lag')drawLag();if(k==='run')drawRun();if(k==='play')drawPlay();
+  NV.formulas($('#sf'),s.f());$('#fw').innerHTML='<b>往后看：</b>';$('#fw').append(s.fw);
+  const c=listing();NV.code($('#code'),c.L,c.hi,{maxCol:88});
+}
+/* ---------- 代码面板：PyTorch 写法，整段能直接跑，import 的是仓库里的 ref/ddpg.py ---------- */
+function listing(){
+  const k=kind(),L0=[],a=(t,c='',m)=>L0.push([t,c&&'# '+c,!!m]),f2=v=>v.map(x=>fmt(x)).join('，'),D=DEMO,G=k==='run'?GAM:.9,U=k==='run'||k==='lag'?TAU:.01,N=k==='run'?SIG:.2;
+  a('import copy, random, torch, torch.nn as nn, torch.nn.functional as F');a('from torch.optim import Adam');a('from ddpg import new_arm, look, move, rng','机械臂：开一局，看到什么，走一步');
+  a('def mlp(i, o, *end):');a('    return nn.Sequential(nn.Linear(i, 64), nn.ReLU(), nn.Linear(64, 64), nn.ReLU(),');a('                         nn.Linear(64, o), *end)');
+  a('mu, Q = mlp(6, 2, nn.Tanh()), mlp(6 + 2, 1)','Actor 说两个力；Critic 看姿势和力，猜分');a('mu_, Q_ = copy.deepcopy(mu), copy.deepcopy(Q)','影子');
+  a('oa, oc = Adam(mu.parameters(), 1e-3), Adam(Q.parameters(), 2e-3)');a('pool, rnd, T = [], rng(1), lambda v: torch.tensor(v, dtype=torch.float32)');a('s = new_arm(rnd)');
+  a('for n in range(10000):',k==='run'&&RUN.n?`现在第 ${int0(RUN.n)} 步`:'',1);a('    x = T(look(s))');
+  a(`    a = mu(x).detach() + ${N} * torch.randn(2)`,k==='actor'&&D?`说 ${f2(D.m)}${D.a?'，抖成 '+f2(D.a):''}`:'说两个力，抖一下',1);a('    a = a.clamp(-1, 1) if n >= 500 else 2 * torch.rand(2) - 1','前 10 局乱动');
+  a('    s, r = move(s, a.numpy())',k==='critic'&&REC?`r = ${fmt(REC.r)}`:'',1);a('    pool.append((x, a, T([r]), T(look(s))))');a('    if n % 50 == 49: s = new_arm(rnd)','一局 50 步');a('    if n < 500: continue');
+  a('    X, A, R, X2 = map(torch.stack, zip(*random.choices(pool, k=32)))','从池里随便抽 32 条');
+  a('    with torch.no_grad():');a(`        y = R + ${G} * Q_(torch.cat([X2, mu_(X2)], 1))`,k==='critic'&&REC?`y = ${fmt(REC.y)}`:'max 换成影子 Actor 说的力',1);
+  a('    loss = F.mse_loss(Q(torch.cat([X, A], 1)), y)');a('    oc.zero_grad(); loss.backward(); oc.step()','教 Critic');
+  a('    up = -Q(torch.cat([X, mu(X)], 1)).mean()','沿着坡往上推');a('    oa.zero_grad(); up.backward(); oa.step()',k==='push'&&D?`∂Q/∂a = ${f2(D.g)}`:'只改 Actor',1);
+  a('    for old, new in ((mu_, mu), (Q_, Q)):');a('        for p, q in zip(old.parameters(), new.parameters()):');a(`            p.data.lerp_(q.data, ${U})`,'影子跟一点');
+  return {L:L0,hi:{all:[13,21,24,25],grid:[],actor:[6,13,14],critic:[20,21,22,23],push:[24,25],lag:[7,16,19,26,27,28],run:[11],play:[]}[k]};
+}
+/* ---------- 会变的连线：端点跟着这一局、这一格变（样子和 NV.links 一样） ---------- */
+// n 条线的位置；set([{a, b, w, dim}]) 重新连，没用上的线不画；颜色看 w 的正负，亮度看 |w| / 最大值
+function dynLinks(S,group,n,seed){
+  if(!S._lnm)S._lnm=new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.42,blending:THREE.AdditiveBlending,depthWrite:false});
+  const SEG=14,pos=new Float32Array(n*SEG*6),col=new Float32Array(n*SEG*6),rr=NV.rng(seed||11),off=[...Array(n)].map(()=>[(rr()-.5)*.6,.15+(rr()-.5)*.5]);
+  const ge=new THREE.BufferGeometry();ge.setAttribute('position',new THREE.BufferAttribute(pos,3));ge.setAttribute('color',new THREE.BufferAttribute(col,3));
+  const ls=new THREE.LineSegments(ge,S._lnm);ls.frustumCulled=false;S.add(group,ls);
+  const D={items:[]},cq=new THREE.Vector3(),tc=new THREE.Color(),m=new THREE.Vector3();
+  D.set=items=>{
+    D.items=items.slice(0,n);const mx=Math.max(1e-9,...D.items.map(t=>Math.abs(t.w)));
+    for(let i=0;i<n;i++){const t=D.items[i],base=i*SEG*2;
+      if(!t){col.fill(0,base*3,(base+SEG*2)*3);continue}
+      m.copy(t.a).add(t.b).multiplyScalar(.5);m.y+=off[i][0];m.z+=off[i][1];
+      for(let s=0;s<SEG;s++)for(let e=0;e<2;e++){const u=(s+e)/SEG,k=1-u;cq.copy(t.a).multiplyScalar(k*k).addScaledVector(m,2*k*u).addScaledVector(t.b,u*u);pos.set([cq.x,cq.y,cq.z],(base+s*2+e)*3)}
+      tc.copy(NV.flowColor(t.w,'fwd')).multiplyScalar((.18+.82*Math.pow(Math.min(1,Math.abs(t.w)/mx),.8))*(t.dim?.06:1));
+      for(let v=0;v<SEG*2;v++)col.set([tc.r,tc.g,tc.b],(base+v)*3);
+    }
+    ge.attributes.position.needsUpdate=true;ge.attributes.color.needsUpdate=true;return D;
+  };
+  D.spark=(delay=0,per=2)=>{D.items.forEach(t=>{if(t.dim)return;for(let k=0;k<per;k++)S.spark(t.a,t.b,{delay:delay+Math.random()*.55,color:NV.flowColor(t.w,'fwd')})})};
+  return D;
+}
+/* ---------- 3D：左边石桌上的机械臂，右边 Critic 的山，上面一排是两张网络 ---------- */
+const V3=(x,y,z=0)=>new THREE.Vector3(x,y,z),mats={},lam=(c,em=.3,op=1)=>{const k=c+'|'+em+'|'+op;return mats[k]||(mats[k]=new THREE.MeshLambertMaterial({color:c,emissive:c,emissiveIntensity:em,transparent:op<1,opacity:op,depthWrite:op===1}))};
+const PB=0x38BDF8,NB=0xF97316,AC=0x00F2A9,GR=0xCBD5E1,KA=1.95,CM=.27,HM=2.05,GEO={};
+const POSN={wide:{arm:[-4.9,0],mt:[4.9,0],A:[-8.4,6.6],C:[.75,6.6]},tall:{arm:[-3.9,0],mt:[3.5,0],A:[-3.6,11.4],C:[-3.6,7]}};
+const NETX={A:[0,2.1,4.9,6.9],C:[0,2.1,4.9,7]};
+let MODE='wide';const at0=k=>POSN[MODE][k],tall=()=>S.W/S.H<1.15;
+function build(){
+  S=NV.stage($('#stage'),{floor:-2.6});MV.view(S,'raised');S.DIR=V3(.04,.52,1).normalize();S.ODIR=S.DIR.clone();GEO.b=new THREE.BoxGeometry(1,1,1);GEO.c=new THREE.CylinderGeometry(.5,.5,1,28);GEO.o=new THREE.IcosahedronGeometry(.5,1);
+  buildArm();buildHill();buildNets();place();MV.stars(S);S.refit=()=>{const m=MODE;place();if(m!==MODE)paint();return fitFor(cur)};S.hover(hoverAt);
+  const cv=S.renderer.domElement;let dn=null;cv.addEventListener('pointerdown',e=>dn=[e.clientX,e.clientY]);cv.addEventListener('pointerup',e=>{if(dn&&Math.hypot(e.clientX-dn[0],e.clientY-dn[1])<6)clickAt(e);dn=null});S.onFrame(frame);
+}
+/* 一条手臂：两节石梁，关节上的柱子是正在使的力，手是绿球 */
+function mkArm(g,ghost){
+  const op=ghost?.32:1,m=k=>ghost?lam(0x94A3B8,.15,op):MV.mat(k),A=new THREE.Group(),B=new THREE.Group(),cyl=(d,h,mt,x,y,z)=>{const o=new THREE.Mesh(GEO.c,mt);o.scale.set(d,h,d);o.position.set(x,y,z);return o};
+  if(!ghost)g.add(cyl(1.05,.3,MV.mat('body'),0,.15,0));A.position.y=.42;A.add(MV.boxMesh(KA*LA+.1,.24,.34,m('top'),KA*LA/2,0,0),cyl(.62,.34,m('prop'),0,0,0));
+  B.position.set(KA*LA,.3,0);B.add(MV.boxMesh(KA*LB,.2,.26,m('top2'),KA*LB/2,0,0),cyl(.5,.3,m('prop'),0,0,0));const hand=new THREE.Mesh(GEO.o,ghost?lam(0xCBD5E1,.2,.5):lam(AC,.55));hand.scale.setScalar(.36);hand.position.set(KA*LB,0,0);B.add(hand);A.add(B);g.add(A);
+  const J=ghost?null:[A,B].map(p=>{const o=new THREE.Mesh(GEO.c,lam(PB,.5));o.visible=false;p.add(o);return o});return {A,B,J,hand}}
+function poseArm(R,s,a){R.A.rotation.y=s.a;R.B.rotation.y=s.b;if(R.J)R.J.forEach((o,j)=>{const v=a?a[j]:0,h=.06+1.15*Math.abs(v);o.visible=!!a;o.scale.set(.3,h,.3);o.position.y=(j?.15:.17)+h/2;o.material=lam(v<0?NB:PB,.45)})}
+const onTable=(x,y,h=0)=>V3(KA*x,h,-KA*y);
+function buildArm(){
+  const g=E.g=new THREE.Group(),R=KA*1.95,cyl=(r,h,m,y)=>{const o=new THREE.Mesh(new THREE.CylinderGeometry(r,r*.96,h,40),m);o.position.y=y;return o};E.top=cyl(R,.2,MV.mat('top2'),-.1);g.add(E.top,cyl(R*.9,.42,MV.mat('body'),-.4),cyl(R*.5,.36,MV.mat('foot'),-.78));
+  [.9,1.8].forEach(r=>{const o=new THREE.Mesh(new THREE.TorusGeometry(KA*r,.018,6,64),lam(0x7C8BA6,.1));o.rotation.x=Math.PI/2;o.position.y=.01;g.add(o)});
+  E.arm=mkArm(g);E.gh=mkArm(g,1);E.gh.A.visible=false;
+  E.tg=new THREE.Group();const ring=new THREE.Mesh(new THREE.TorusGeometry(.26,.05,10,32),lam(PB,.9));ring.rotation.x=Math.PI/2;ring.position.y=.05;const beam=new THREE.Mesh(GEO.c,lam(PB,.6,.28));beam.scale.set(.4,1.5,.4);beam.position.y=.75;E.tg.add(ring,beam);g.add(E.tg);
+  E.trl=new THREE.InstancedMesh(GEO.c,new THREE.MeshBasicMaterial({color:AC,transparent:true,opacity:.5}),TM+1);E.trl.count=0;E.trl.frustumCulled=false;g.add(E.trl);S.add('arm',g);
+  E.tl=S.label('目标',[0,0,0],{group:'arm',cls:'il'});E.al=S.label('',[0,0,0],{group:'arm',cls:'il'});
+}
+const setL=(L,t,c)=>{c=c||'#E2E8F0';if(L.txt===t&&L.c===c)return;L.txt=t;L.c=c;L.el.innerHTML=t;L.el.style.color=c};
+function showArm(s,a,trail){
+  E.cs=s;poseArm(E.arm,s,a);E.tg.position.copy(onTable(...s.g));const M=new THREE.Matrix4(),D=trail||[];D.forEach((p,i)=>{const q=onTable(p[0],p[1],.03);M.makeScale(.11,.02,.11).setPosition(q.x,q.y,q.z);E.trl.setMatrixAt(i,M)});E.trl.count=D.length;E.trl.instanceMatrix.needsUpdate=true;
+  E.g.updateMatrixWorld(true);E.tl.p.copy(E.g.localToWorld(onTable(...s.g,1.75)));setL(E.al,kind()==='run'?`第 ${int0(RUN.ep+1)} 局，第 ${RUN.t} 步`:a?JN.map((n,j)=>`${n}使 <b style="color:${a[j]<0?OR:BL}">${fmt(a[j])}</b>`).join('　'):'');
+}
+/* 山：21 × 21 根柱子 */
+function buildHill(){
+  const n=MN*MN,g=E.m=new THREE.Group();E.bars=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshLambertMaterial({color:0xffffff}),n);E.bars.frustumCulled=false;for(let i=0;i<n;i++)E.bars.setColorAt(i,new THREE.Color());E.h=new Float64Array(n);E.ht=new Float64Array(n);E.hc=new Float64Array(n).fill(1);
+  const w=MN*CM;g.add(MV.boxMesh(w+.3,.2,w+.3,MV.mat('body'),0,-.1,0),MV.boxMesh(w*.62,.3,w*.62,MV.mat('foot'),0,-.35,0),E.bars);
+  const ball=(c,s,em)=>{const o=new THREE.Mesh(GEO.o,lam(c,em));o.scale.setScalar(s);g.add(o);return o};E.b1=ball(AC,.42,.6);E.b2=ball(GR,.36,.25);E.b2.visible=false;E.pk=new THREE.Mesh(new THREE.ConeGeometry(.16,.4,4),lam(0xF8FAFC,.7));E.pk.rotation.x=Math.PI;g.add(E.pk);
+  E.cl=new THREE.InstancedMesh(GEO.o,new THREE.MeshBasicMaterial({color:AC,transparent:true,opacity:.75}),60);E.cl.count=0;E.cl.frustumCulled=false;g.add(E.cl);
+  E.ar=new THREE.Group();const ma=new THREE.MeshBasicMaterial({color:0xF43F5E}),sh=new THREE.Mesh(GEO.b,ma),co=new THREE.Mesh(new THREE.ConeGeometry(.25,.55,14),ma);co.rotation.z=-Math.PI/2;E.ar.add(sh,co);E.ar.sh=sh;E.ar.co=co;E.ar.visible=false;g.add(E.ar);S.add('mt',g);
+  E.ml=[S.label('大臂的力',[0,0,0],{group:'mt',cls:'il'}),S.label('−1',[0,0,0],{group:'mt',cls:'sm il'}),S.label('1',[0,0,0],{group:'mt',cls:'sm il'}),S.label('小臂的力',[0,0,0],{group:'mt',cls:'il'}),S.label('−1',[0,0,0],{group:'mt',cls:'sm il'}),S.label('1',[0,0,0],{group:'mt',cls:'sm il'})];E.mt=S.label('',[0,0,0],{group:'mt',cls:'il hd'});E.pl=S.label('山顶',[0,0,0],{group:'mt',cls:'sm il',when:()=>E.pk.visible});
+}
+const mx=a=>a*10*CM,mz=a=>-a*10*CM,hOf=v=>.12+HM*Math.max(-.02,Math.min(1.06,(v-E.lo)/(E.hi-E.lo||1)));
+/* q 是 441 个分；高低按这个姿势下的最低和最高拉开。opt.grid：只亮切成格子的那几根；opt.rows：真的山，一排一排出来 */
+function showHill(q,o={}){
+  const n=MN*MN,k=o.rows===undefined?n:o.rows*MN;let lo=1e9,hi=-1e9;for(let i=0;i<k;i++){if(q[i]<lo)lo=q[i];if(q[i]>hi)hi=q[i]}if(!isFinite(hi-lo)||hi-lo<1e-6){lo=(lo||0)-1;hi=lo+2}E.lo=lo;E.hi=hi;
+  for(let i=0;i<n;i++){E.ht[i]=i<k?hOf(q[i]):.05;E.hc[i]=o.grid&&!onGrid(i)?.28:1}
+  const b=argTop(k<n?Array.from(q).slice(0,k):q),A=cellA(b);E.pk.visible=k===n&&!o.nopk;E.pk.position.set(mx(A[0]),E.ht[b]+.42,mz(A[1]));E.pl.p.copy(E.m.localToWorld(V3(mx(A[0]),E.ht[b]+1.05,mz(A[1]))));E.live=true;
+}
+const ballTo=(o,a,q,up=.2)=>{o.userData.to=V3(mx(a[0]),hOf(q)+up,mz(a[1]));if(!o.userData.on||NV.RM){o.position.copy(o.userData.to);o.userData.on=1}};
+function arrow(a,g,q){const l=Math.hypot(g[0],g[1]);E.ar.visible=l>1e-4;if(!E.ar.visible)return;const n=1+Math.min(1.5,l*2);E.ar.position.set(mx(a[0]),hOf(q)+.6,mz(a[1]));E.ar.rotation.y=Math.atan2(g[1],g[0]);E.ar.sh.scale.set(n,.13,.13);E.ar.sh.position.x=n/2+.15;E.ar.co.position.x=n+.3}
+/* 两张网络：每面墙是一层的数 */
+function buildNets(){
+  const W=(id,rows,cols,cell,label,kind,scale)=>P[id]=NV.wall(S,{id,x:0,y:0,rows,cols,cell,kind,scale,depth:[.05,.45],label});
+  W('A0',6,1,.36,'看到的','sign',1.2);W('A1',8,8,.27,'ReLU 64','mag',1.5);W('A2',8,8,.27,'ReLU 64','mag',1.5);W('A3',2,1,.6,'两个力','sign',1);
+  W('C0',8,1,.3,'加上力','sign',1.2);W('C1',8,8,.27,'ReLU 64','mag',1.5);W('C2',8,8,.27,'ReLU 64','mag',1.5);W('C3',1,1,.7,'Q','sign',2.5);
+  E.nl=[S.label('<b>Actor</b>',[0,0,0],{group:'A1',cls:'il hd'}),S.label('<b>Critic</b>',[0,0,0],{group:'C1',cls:'il hd'})];E.ol=[0,1].map(j=>S.label('',[0,0,0],{group:'A3',cls:'g'}));E.qv=S.label('',[0,0,0],{group:'C3',cls:'g'});
+  LK.A=dynLinks(S,'lnA',40,3);LK.C=dynLinks(S,'lnC',40,7);LK.X=dynLinks(S,'lnX',3,9);LK.Y=dynLinks(S,'lnY',5,13);
+}
+const WALLS=['A0','A1','A2','A3','C0','C1','C2','C3'];
+function place(){
+  MODE=tall()?'tall':'wide';const [ax,ay]=at0('arm'),[hx,hy]=at0('mt');E.g.position.set(ax,ay,0);E.m.position.set(hx,hy,0);E.g.updateMatrixWorld(true);E.m.updateMatrixWorld(true);
+  WALLS.forEach(id=>{const [x,y]=at0(id[0]),w=P[id];w.x=x+NETX[id[0]][+id[1]];w.y=y;w.anim=true;S.box(id,{x:w.x,y,w:w.w,h:w.h});if(w.title)w.title.p.set(w.x,y+w.h/2+.3,0)});
+  E.nl.forEach((l,i)=>{const [x,y]=at0(i?'C':'A');l.p.set(x+3.5,y+2,0)});E.ol.forEach((l,j)=>l.p.set(P.A3.x+(MODE==='tall'?.95:.85),P.A3.py(j),.2));E.qv.p.set(P.C3.x,P.C3.y-.72,.2);
+  S.box('arm',{x:ax,y:ay+.2,w:7.4,h:5.6});S.box('mt',{x:hx+.35,y:hy+.6,w:7.2,h:6.2});S.box('nA',{x:at0('A')[0]+3.2,y:at0('A')[1]+.3,w:9.6,h:3.8});S.box('nC',{x:at0('C')[0]+3.6,y:at0('C')[1]+.3,w:9,h:3.8});
+  const L0=(l,x,y,z)=>l.p.copy(E.m.localToWorld(V3(x,y,z))),e=MN*CM/2;L0(E.ml[0],0,-.1,e+.55);L0(E.ml[1],-e+.15,-.1,e+.5);L0(E.ml[2],e-.15,-.1,e+.5);L0(E.ml[3],e+1,0,0);L0(E.ml[4],e+.45,0,e-.2);L0(E.ml[5],e+.45,0,-e+.2);L0(E.mt,0,HM+1.6,-.5);E.al.p.copy(E.g.localToWorld(V3(0,-.3,KA*1.95+.6)));
+}
+/* 一层层亮起来的几条线：挑最大的几个连 */
+const topI=(h,n)=>Array.from(h).map((v,i)=>[Math.abs(v),i]).sort((a,b)=>b[0]-a[0]).slice(0,n).filter(p=>p[0]>1e-3).map(p=>p[1]);
+function showNet(N,x,k,lk){
+  const id=k==='A'?['A0','A1','A2','A3']:['C0','C1','C2','C3'],H=N.H,it=[],K=[topI(H[0],4),topI(H[1],4),topI(H[2],4),topI(H[3],2)];id.forEach((w,l)=>P[w].set(l===1||l===2?[...Array(8)].map((_,r)=>Array.from(H[l].slice(r*8,r*8+8))):Array.from(H[l]).map(v=>[v])));
+  const pos=(w,i)=>w.cols>1?w.pos(Math.floor(i/8),i%8):w.pos(i,0);for(let l=0;l<3;l++)for(const a of K[l])for(const b of K[l+1])it.push({a:pos(P[id[l]],a),b:pos(P[id[l+1]],b),w:N.W[l][b*N.sz[l]+a]*H[l][a]||1e-3});LK[lk].set(it)}
+/* 箭头传回去的路：Critic 的 Q → 两个力 → Actor 的权重 */
+function sparkBack(){const C=NV.colors(),J=(p,q,n,d)=>{for(let i=0;i<n;i++)S.spark(p(),q(),{delay:d+Math.random()*.25,dur:.55,color:C.gP})},R=w=>()=>w.pos(Math.floor(Math.random()*w.rows),Math.floor(Math.random()*w.cols));J(R(P.C3),R(P.C2),10,0);J(R(P.C2),R(P.C1),14,.45);J(R(P.C1),()=>P.C0.pos(6+Math.floor(Math.random()*2),0),10,.9);J(()=>P.C0.pos(6+Math.floor(Math.random()*2),0),R(P.A3),8,1.35);J(R(P.A3),R(P.A2),12,1.8);J(R(P.A2),R(P.A1),14,2.25);J(R(P.A1),R(P.A0),10,2.7)}
+
+/* ---------- 每一步该摆成什么样 ---------- */
+function paint(){
+  const k=kind();E.gh.A.visible=false;E.b2.visible=false;E.b2.userData.on=E.b2.userData.on&&k==='lag';E.ar.visible=false;E.cl.count=0;E.trl.count=0;
+  if(k==='run'||k==='all'||k==='play'){paintLive();return}
+  const s=POSE,m=muAt(L.A,s),q=scan(L.Q,s),qm=qAt(L.Q,s,m);E.q=q;let a=m;
+  if(k==='grid'){const c=E.sel!==undefined&&E.sel!==null?E.sel:bestGrid(q);a=cellA(c);showHill(q,{grid:1});ballTo(E.b1,a,q[c]);setL(E.mt,`切成 ${GK} × ${GK}，只看得到亮着的 ${GK*GK} 根`)}
+  else if(k==='critic'&&REAL&&REAL.on){showHill(REAL.q,{rows:REAL.n});ballTo(E.b1,m,REAL.qm);setL(E.mt,'真的走一遍得的分')}
+  else{showHill(q);ballTo(E.b1,k==='actor'&&DEMO.a?DEMO.a:m,k==='actor'&&DEMO.a?qAt(L.Q,s,DEMO.a):qm);setL(E.mt,k==='push'?'箭头：∂Q/∂a':'Critic 猜的分')}
+  if(k==='actor'){if(DEMO.a)a=DEMO.a;const M=new THREE.Matrix4();CLOUD.forEach((p,i)=>{M.makeScale(.13,.13,.13).setPosition(mx(p[0]),hOf(p[2])+.12,mz(p[1]));E.cl.setMatrixAt(i,M)});E.cl.count=CLOUD.length;E.cl.instanceMatrix.needsUpdate=true}
+  if(k==='push')arrow(m,DEMO.g,qm);
+  if(k==='lag'){const t=muAt(L.At,s);E.b2.visible=true;ballTo(E.b2,t,qAt(L.Q,s,t));setL(E.mt,'绿球 Actor，灰球影子')}
+  showArm(s,a);
+  if(onAt('nA',cur)){L.A.run(Float64Array.from(look(s)));showNet(L.A,0,'A','A');E.ol.forEach((l,j)=>{l.el.textContent=fmt(m[j])})}
+  if(onAt('nC',cur)){L.Q.run(Float64Array.from([...look(s),...m]));showNet(L.Q,0,'C','C');E.qv.el.textContent=fmt(qm)}
+  wires(k);
+}
+function wires(k){const tip=E.arm.hand.getWorldPosition(V3(0,0)),b=E.m.localToWorld((E.b1.userData.to||E.b1.position).clone());
+  LK.X.set([...(onAt('nA',cur)?[{a:tip,b:P.A0.pos(2,0),w:1}]:[]),...(onAt('nC',cur)?[{a:P.C3.pos(0,0),b,w:1}]:[])]);LK.Y.set([...(onAt('nA',cur)&&onAt('nC',cur)?[0,1].map(j=>({a:P.A3.pos(j,0),b:P.C0.pos(6+j,0),w:1})):[]),...(onAt('nA',cur)&&!onAt('nC',cur)?[{a:P.A3.pos(0,0),b,w:1}]:[])])}
+function paintLive(){
+  const N=mainN(),s=TR?TR.s:kind()==='run'?RUN.s:EXAM[0],a=TR?TR.a:null,A=N.A,m=muAt(A,s),k=kind();E.q=scan(N.Q,s);const q=a?qAt(N.Q,s,a):qAt(N.Q,s,m);showHill(E.q);ballTo(E.b1,a||m,q);showArm(s,a||(k==='all'?m:null),TR?TR.trail:[]);setL(E.mt,k==='run'?`Critic 猜的分：${big(E.lo)} 到 ${big(E.hi)}`:'Critic 猜的分');
+  if(k==='all'){A.run(Float64Array.from(look(s)));showNet(A,0,'A','A');E.ol.forEach((l,j)=>{l.el.textContent=fmt((a||m)[j])});N.Q.run(Float64Array.from([...look(s),...(a||m)]));showNet(N.Q,0,'C','C');E.qv.el.textContent=fmt(q);wires(k)}
+  if(k==='play'&&GHOST&&TR&&TR.sh){E.gh.A.visible=true;poseArm(E.gh,TR.sh)}
+}
+const cT=new THREE.Color(),c0=new THREE.Color(0x14233F),c1=new THREE.Color(0x2B8FD0),c2=new THREE.Color(0xF0F9FF),MB=new THREE.Matrix4();let lastF=0;
+function frame(){
+  const t=NV.clock(),dt=Math.min(.1,t-lastF);lastF=t;if(!(S.groups.mt&&S.groups.mt.vis))return;
+  const k=NV.RM?1:1-Math.exp(-dt*(training?14:8));
+  if(E.live){let mv=0;for(let i=0;i<MN*MN;i++){const d=E.ht[i]-E.h[i];E.h[i]+=d*k;if(Math.abs(d)>.004)mv=1;const h=E.h[i],u=Math.max(0,Math.min(1,(h-.12)/HM));MB.makeScale(CM*.92,h,CM*.92).setPosition(mx(Math.floor(i/MN)/10-1),h/2,mz(i%MN/10-1));E.bars.setMatrixAt(i,MB);if(u<.6)cT.copy(c0).lerp(c1,u/.6);else cT.copy(c1).lerp(c2,(u-.6)/.4);if(E.hc[i]<1)cT.multiplyScalar(E.hc[i]);E.bars.setColorAt(i,cT)}E.bars.instanceMatrix.needsUpdate=true;E.bars.instanceColor.needsUpdate=true;E.live=!!mv}
+  [E.b1,E.b2].forEach(b=>{if(b.userData.to)b.position.lerp(b.userData.to,k)});E.pk.rotation.y+=dt*1.2;
+}
+/* ---------- 指到和点到 ---------- */
+function hoverAt(e){
+  const h=S.visible('mt')&&S.pick(e,[E.bars]);if(h){const i=h.instanceId,a=cellA(i),z=REAL&&REAL.on&&kind()==='critic'?REAL.q:E.q;return {html:`大臂 ${fmt(a[0],1)}，小臂 ${fmt(a[1],1)}：${z===E.q?'Critic 猜':'真的走一遍，'} ${big(z[i])} 分`}}
+  const ws=WALLS.filter(w=>S.visible(w)).map(w=>P[w].mesh);if(ws.length){const h=S.pick(e,ws);if(h){const w=h.object.userData.wall,i=h.instanceId,v=fmt(w.data[i],3);return {html:w.id==='A0'?`${SEE[i]} = ${v}`:w.id==='C0'?`${i<6?SEE[i]:JN[i-6]+'的力'} = ${v}`:w.id==='A3'?`${JN[i]}的力 = ${v}`:w.id==='C3'?`Q = ${v}`:`第 ${i+1} 个 ReLU：${v}`}}}
+  if(S.visible('arm')&&S.pick(e,[E.top])&&E.cs)return {html:kind()==='play'?'点一下，把目标放到这里':`手离目标 ${fmt(gapOf(E.cs))}`};return null;
+}
+function clickAt(e){
+  if(kind()==='grid'){const h=S.pick(e,[E.bars]);if(h){ctl.setPlay(false);E.sel=h.instanceId;after()}return}
+  if(kind()==='play'){const h=S.pick(e,[E.top]);if(!h)return;const p=E.g.worldToLocal(h.point.clone()),r=Math.hypot(p.x,p.z)/KA,c=Math.max(.25,Math.min(1.75,r))/(r||1);ctl.setPlay(false);putTarget([p.x/KA*c,-p.z/KA*c])}
+}
+/* ---------- 讲解的姿势、抖动、真的山 ---------- */
+const rp=NV.rng(77),rc=NV.rng(5);
+function newPose(){let s=newArm(rp);const k=2+Math.floor(rp()*9);for(let t=0;t<k;t++)s=move(s,L.A.run(Float64Array.from(look(s))))[0];return s}
+function setDemo(){const m=muAt(L.A,POSE);DEMO={m,a:null,g:slope(L,POSE,m)};REC=ledger(L,POSE,m);REAL=null;E.sel=null;CLOUD=[]}
+function shake(){const m=DEMO.m,one=()=>{const a=[0,1].map(j=>clip1(m[j]+SIG*NV.gauss(rc)));return [a[0],a[1],qAt(L.Q,POSE,a)]};CLOUD=[...Array(60)].map(one);const p=one();DEMO.a=[p[0],p[1]]}
+function toggleReal(){if(REAL){REAL.on=!REAL.on;return}REAL={q:new Float64Array(MN*MN),n:0,on:true,qm:realQ(L.A,POSE,DEMO.m,L.c.gamma)};if(!S||NV.RM)while(REAL.n<MN)realRow()}
+function realRow(){for(let j=0;j<MN;j++){const k=REAL.n*MN+j;REAL.q[k]=realQ(L.A,POSE,cellA(k),L.c.gamma)}REAL.n++}
+/* ---------- 从头学 ---------- */
+let goalN=0;
+const newRun=()=>{RUN=newD({seed:SEED,gamma:GAM,tau:TAU,sigma:SIG});RUN.ex=[];RUN.gr=null;TR=null;goalN=5000};
+function gaugeQ(D){let g=0,z=0;for(const s of EXAM){const a=muAt(D.A,s);g+=qAt(D.Q,s,a)/20;z+=realQ(D.A,s,a,D.c.gamma)/20}return [g,z]}
+function runOne(){const x=stepD(RUN);if(x.t===1||!TR||!TR.run)TR={run:1,trail:[],s:x.s};TR.s=x.s2;TR.a=x.a;TR.t=x.t;TR.trail.push(tipOf(x.s2));if(RUN.n%500===0){const e=examD(useNet(RUN.A));RUN.ex.push([RUN.n,e[0],e[1]]);RUN.gr=gaugeQ(RUN)}}
+/* ---------- 一局一局地够 ---------- */
+let rt=NV.rng(11);
+const startEp=(s,sh)=>{TR={s,a:null,t:0,trail:[tipOf(s)],sh:sh||null,go:true};if(kind()==='play'){PLAY={d:[gapOf(s)],h:[gapOf(s)],G:0,Gh:0}}};
+function stepEp(){const s=TR.s,a=muAt(LV.A,s),[n,r]=move(s,a);TR.s=n;TR.a=a;TR.t++;TR.trail.push(tipOf(n));if(TR.sh){const [h,rh]=move(TR.sh,byHand(TR.sh));TR.sh=h;PLAY.h.push(gapOf(h));PLAY.d.push(gapOf(n));PLAY.G+=r;PLAY.Gh+=rh}if(TR.t>=TM)TR.go=false}
+function pickNet(){LV=kind()==='play'&&WHOSE==='run'?{A:RUN.A,Q:RUN.Q}:snap(kind()==='play'?WHOSE:10000)}
+const REST={a:.6,b:1.2,u:0,v:0,g:[-1.1,.7]};
+function putTarget(g){pickNet();const s={...(TR&&!TR.run?TR.s:REST),g};startEp(s,s);if(!S||NV.RM)while(TR.go)stepEp();after()}
+
+/* ---------- 画面和步骤 ---------- */
+function refresh(){if(S)paint();ui()}
+const after=()=>{refresh();ui(true)};
+function finishAnim(){timers.forEach(clearTimeout);timers=[]}
+const at=(f,s)=>timers.push(setTimeout(f,s*1000));
+const fitFor=i=>{const s=STEPS[i],b=s.on.filter(g=>S.boxes[g]);return S.fit(b,s.kind==='play'?V3(.1,.75,1).normalize():S.DIR,MODE==='tall'?.98:.96)};
+const GIDS=['arm','mt',...WALLS,'lnA','lnC','lnX','lnY'],gOn=(g,i)=>{const o=STEPS[i].on;return g==='arm'||g==='mt'?o.includes(g):g[0]==='A'||g==='lnA'?o.includes('nA'):g[0]==='C'||g==='lnC'?o.includes('nC'):true};
+function doPush(k,anim){pushK(k);DEMO.m=muAt(L.A,POSE);DEMO.g=slope(L,POSE,DEMO.m);if(S&&anim)sparkBack()}
+function go(i,{anim}){
+  const was=cur,wasPlay=anim&&!quiet&&ctl.playing;finishAnim();training=false;HOLD=false;cur=i;const k=kind();
+  if(!quiet){POSE=POSE0;if(!['run','play'].includes(k)){TAU=.01;SIG=.2;GAM=.9}}
+  if(['grid','actor','critic','push','lag'].includes(k)){L=demoL();setDemo();TR=null}
+  if(k==='actor'){if(anim)at(()=>{shake();after()},2.2);else shake()}
+  if(k==='critic'&&anim)at(()=>{if(!REAL){toggleReal();after()}},8);
+  if(k==='push'){HILL.push([0,qAt(L.Q,POSE,DEMO.m),examD(useNet(L.A))[0]]);if(anim){for(let j=0;j<4;j++)at(()=>{doPush(5,true);after()},2.5+j*3)}else for(let j=0;j<4;j++)doPush(5)}
+  if(k==='lag'){LAG.push([0,muAt(L.A,POSE),muAt(L.At,POSE)]);if(anim){goalN=200;training=true}else lagK(200)}
+  if(k==='run'&&!quiet){SEED=1;GAM=.9;TAU=.01;SIG=.2;newRun();if(anim){training=true;if(wasPlay){HOLD=true;ctl.setPlay(false)}}}
+  if(k==='all'){pickNet();rt=NV.rng(11);startEp(newArm(rt));for(let j=0;j<7;j++)stepEp()}
+  if(k==='play'){if(WHOSE==='run'&&(!RUN||RUN.n<=RUN.c.warm))WHOSE=10000;pickNet();TR=null;startEp(REST,REST);if(!anim)while(TR.t<14)stepEp()}
+  if(S){GIDS.forEach(g=>{const on=gOn(g,i),old=was!==i&&gOn(g,was);S.show(g,on,on?(!anim||old?-1:.1):0)});S.clearSparks()}
+  syncCtl();refresh();if(S)S.fly(fitFor(i));ui(true);
+}
+L=demoL();setDemo();newRun();pickNet();
+try{if(window.THREE&&THREE.OrbitControls&&window.NV&&window.MV){build();$('#load').remove()}}catch(e){S=null;console.error(e)}
+if(!S)$('#load').textContent='3D 视图加载失败，公式、代码和读数仍可使用。';
+const ctl=NV.steps({steps:STEPS,dots:$('#dots'),prev:$('#prev'),next:$('#next'),play:$('#play'),onGo:go,dwell:16});
+ctl.start();
+$('#ov').addEventListener('click',()=>{ctl.setPlay(false);ctl.go(0)});
+
+/* ---------- 控件 ---------- */
+function syncCtl(){press('[data-gk]',b=>+b.dataset.gk===GK);press('[data-sg]',b=>+b.dataset.sg===SIG);press('[data-ta]',b=>+b.dataset.ta===TAU);press('[data-gm]',b=>+b.dataset.gm===GAM);press('[data-sd]',b=>+b.dataset.sd===SEED);press('[data-sp]',b=>(b.dataset.sp==='1')===FAST);press('[data-po]',b=>(b.dataset.po==='0')===(POSE===POSE0));press('[data-wh]',b=>b.dataset.wh===String(WHOSE));press('[data-gh]',b=>(b.dataset.gh==='1')===GHOST);$$('[data-wh="run"]').forEach(b=>b.disabled=!RUN||RUN.n<=RUN.c.warm)}
+syncCtl();
+const manual=()=>{ctl.setPlay(false);finishAnim();HOLD=false},click=(id,f)=>$(id).addEventListener('click',()=>{manual();f();syncCtl();after()}),each=(sel,f)=>$$(sel).forEach(b=>b.addEventListener('click',()=>{manual();f(b.dataset);syncCtl();after()}));
+$('#rnB').addEventListener('click',e=>{const b=e.target.closest('[data-cm]');if(b){CMP=+b.dataset.cm;ui(true)}});
+each('[data-gk]',d=>{GK=+d.gk;E.sel=null});each('[data-sp]',d=>{FAST=d.sp==='1'});each('[data-gh]',d=>{GHOST=d.gh==='1'});
+each('[data-po]',d=>{POSE=d.po==='0'?POSE0:newPose();const h=HILL.length;if(h){L=demoL();HILL=[]}setDemo();if(kind()==='push')HILL.push([0,qAt(L.Q,POSE,DEMO.m),examD(useNet(L.A))[0]]);if(kind()==='actor')shake()});
+const again=()=>{training=false;newRun();training=true};
+each('[data-sg]',d=>{SIG=+d.sg;if(kind()==='actor')shake();else again()});each('[data-gm]',d=>{GAM=+d.gm;again()});each('[data-sd]',d=>{SEED=+d.sd;again()});
+const lagReset=()=>{training=false;L=demoL();setDemo();LAG.push([0,muAt(L.A,POSE),muAt(L.At,POSE)])};
+each('[data-ta]',d=>{TAU=+d.ta;if(kind()==='lag'){lagReset();goalN=200;training=true}else again()});
+click('#bNoise',shake);click('#bAll',()=>{startEp({...TR.s,g:newArm(rt).g})});click('#bReal',toggleReal);click('#bP1',()=>doPush(1,true));click('#bP20',()=>{for(let j=0;j<4;j++)at(()=>{doPush(5,j===0);after()},j*.35)});
+click('#bPR',()=>{L=demoL();setDemo();HILL.push([0,qAt(L.Q,POSE,DEMO.m),examD(useNet(L.A))[0]])});
+click('#bL1',()=>{training=false;lagK(1)});click('#bLag',()=>{training=!training;if(training)goalN=L.k+400});click('#bLR',lagReset);
+click('#bRun',()=>{training=!training;if(training&&RUN.n>=goalN)goalN=RUN.n+5000});click('#bRR',()=>{training=false;newRun()});
+each('[data-wh]',d=>{WHOSE=d.wh==='run'?'run':+d.wh;const g=TR?TR.s.g:REST.g;TR=null;pickNet();startEp({...REST,g},{...REST,g});if(!S||NV.RM)while(TR.go)stepEp()});
+click('#bRand',()=>{const s=newArm(rt);putTarget(s.g)});
+$$('[data-try]').forEach(b=>b.addEventListener('click',()=>{
+  const [k,v]=b.dataset.try.split(':');manual();quiet=true;
+  if(k==='run'){[SEED,GAM,TAU,SIG]=v.split(',').map(Number);CMP=1;newRun();ctl.go(6,false);training=true}else{WHOSE=+v;ctl.go(7,false);const g=[-1.2,.9];TR=null;startEp({...REST,g},{...REST,g})}
+  quiet=false;syncCtl();after();$('#stage').scrollIntoView({behavior:NV.RM?'auto':'smooth',block:'center'});
+}));
+/* ---------- 后台 ---------- */
+let lastT=NV.clock(),epT=0;
+(function tick(){requestAnimationFrame(tick);const now=NV.clock(),dt=Math.min(.1,now-lastT);lastT=now;const k=kind();
+  if(REAL&&REAL.on&&REAL.n<MN&&k==='critic'){realRow();if(S)paint();if(REAL.n>=MN)ui(true);return}
+  if((k==='all'||k==='play')&&S&&!NV.RM&&TR){epT+=dt;let n=0;while(epT>1/15){epT-=1/15;if(TR.go){stepEp();n++}else if(k==='all'&&++TR.wait>14){startEp({...TR.s,g:newArm(rt).g});n++}else if(TR.wait===undefined)TR.wait=0}if(n){paint();ui(!TR.go)}return}
+  if(!training)return;
+  if(k==='lag'){lagK(1);if(S)paint();if(L.k>=goalN)training=false}
+  else if(k==='run'){if(FAST){const e=performance.now()+11;while(performance.now()<e&&RUN.n<goalN)runOne()}else{acc+=dt*24;while(acc>=1&&RUN.n<goalN){runOne();acc--}}if(S)paint();
+    if(RUN.n>=goalN){training=false;syncCtl();if(HOLD){HOLD=false;setTimeout(()=>{if(kind()==='run'&&!training)ctl.setPlay(true)},1500)}}}
+  else training=false;
+  ui(!training);
+})();
+}
+</script>
+</body>
+</html>

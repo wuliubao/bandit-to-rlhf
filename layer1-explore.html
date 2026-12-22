@@ -115,7 +115,7 @@
     <a href="layer7-dqn.html"><b>第7层</b><span><i>DQN：让网络自己学特征</i>：两个数进、32 个 ReLU、四个 Q 出，反向传播一步改两层；经验回放、目标网络，拿掉目标网络 Q 值会炸。<em>第 02、06 讲 · 实验台「DQN 神经网络」。</em></span></a>
     <h3>策略线：直接学策略</h3>
     <a href="layer8-reinforce.html"><b>第8层</b><span><i>直接学概率：REINFORCE</i>：同样的 32 个特征，输出过 softmax 变成四个方向的概率；走完一局倒着算回报 G，∇log π · G 推一把，就是按回报加权的交叉熵；一局估出来的坡度有多抖。<em>第 07 讲。</em></span></a>
-    <p class="soon"><b>第9层</b><span><i>基线、优势和 Actor-Critic</i>：A = r + γV(s′) − V(s)，GAE 的 λ。<em>第 03、08 讲。</em></span></p>
+    <a href="layer9-actor-critic.html"><b>第9层</b><span><i>请一个打分的：Actor-Critic</i>：多一行 32 个数估 V(s)，TD 误差 r + V(s′) − V(s) 就是优势，同一个优势教 Actor 和 Critic，每 32 步学一次，不用等走完；GAE 的 λ 在两头之间调，看偏差和方差。<em>第 03、08 讲。</em></span></a>
     <p class="soon"><b>第10层</b><span><i>旧数据再用：重要性采样和 TRPO</i>：概率比 π新 / π旧，KL 信任域。<em>第 09、10 讲。</em></span></p>
     <p class="soon"><b>第11层</b><span><i>PPO</i>：把概率比裁剪到 1 ± ε，小车立杆。<em>第 11 讲 · 实验台「PPO 裁剪曲面」。</em></span></p>
     <h3>大模型时代</h3>

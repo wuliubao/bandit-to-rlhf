@@ -93,7 +93,7 @@
   <div class="parts">
     <div><b>加分 c√(ln t / n)</b><span>支线 MCTS 用同一个式子挑往哪个分支搜：没怎么搜过的分支也给机会。</span></div>
     <div><b>信念分布</b><span>推荐和广告的冷启动（课程第 19、20 讲）常用汤普森采样：新商品没有数据，信念宽，自然会被试到。</span></div>
-    <div><b>π 是一列概率</b><span>第8层起的 softmax 策略也是一列概率，只是概率由网络直接给出。</span></div>
+    <div><b>π 是一列概率</b><span>第8层起的 softmax 策略也是一列概率，只是直接算出来，不用先估每台值多少。</span></div>
     <div><b>Q 和 n</b><span>第2层起变成每个状态、每个动作一个 Q(s, a)。</span></div>
     <div><b>后悔值</b><span>汇总层用它把各种方法放到同一张图上比较。</span></div>
   </div>
@@ -114,7 +114,7 @@
     <a href="layer6-linear.html"><b>第6层</b><span><i>表存不下：线性近似</i>：地面变滑，位置是两个实数；32 个特征 φ(s)，Q(s, ·) = Wφ(s)，更新是外积 αδφᵀ，讲泛化和特征宽度。<em>第 02 讲。</em></span></a>
     <a href="layer7-dqn.html"><b>第7层</b><span><i>DQN：让网络自己学特征</i>：两个数进、32 个 ReLU、四个 Q 出，反向传播一步改两层；经验回放、目标网络，拿掉目标网络 Q 值会炸。<em>第 02、06 讲 · 实验台「DQN 神经网络」。</em></span></a>
     <h3>策略线：直接学策略</h3>
-    <p class="soon"><b>第8层</b><span><i>REINFORCE</i>：softmax 策略，∇log π · G，按回报加权的交叉熵。<em>第 07 讲。</em></span></p>
+    <a href="layer8-reinforce.html"><b>第8层</b><span><i>直接学概率：REINFORCE</i>：同样的 32 个特征，输出过 softmax 变成四个方向的概率；走完一局倒着算回报 G，∇log π · G 推一把，就是按回报加权的交叉熵；一局估出来的坡度有多抖。<em>第 07 讲。</em></span></a>
     <p class="soon"><b>第9层</b><span><i>基线、优势和 Actor-Critic</i>：A = r + γV(s′) − V(s)，GAE 的 λ。<em>第 03、08 讲。</em></span></p>
     <p class="soon"><b>第10层</b><span><i>旧数据再用：重要性采样和 TRPO</i>：概率比 π新 / π旧，KL 信任域。<em>第 09、10 讲。</em></span></p>
     <p class="soon"><b>第11层</b><span><i>PPO</i>：把概率比裁剪到 1 ± ε，小车立杆。<em>第 11 讲 · 实验台「PPO 裁剪曲面」。</em></span></p>
@@ -233,7 +233,7 @@ const STEPS=[
 {t:'π 就是“是最好那台”的概率',method:'ts',fo:['bel','th','pi','env','loop'],code:[12],
  d:'π 这一列是每台被选中的概率，它正好等于按当前信念算“这台是最好那台”的可能性。哪台越可能最好，就越常被拉；信念一旦很确定，π 几乎全集中到一台上，浪费也就停了。',
  f:()=>{const p=piOf(snap(RUN));let b=0;for(let k=1;k<K;k++)if(p[k]>p[b])b=k;return ['\\pi_k = P(\\theta_k \\text{ 最大}) = P(\\text{第 } k \\text{ 台最好})',`\\pi_{${b+1}} = ${live(p[b],3)}`]},
- fw:'第8层起的 softmax 策略也是一列概率，只是概率由网络直接给出。'},
+ fw:'第8层起的 softmax 策略也是一列概率，只是直接算出来，不用先估每台值多少。'},
 {t:'三个一起比',fo:['env','Q','pi','loop','B','U','bel','th'],code:[3],compare:1,inset:1,
  d:'同样的 5 台机器、同一串随机数，三种方法各跑 200 次、每次 1000 轮，左上角是后悔值的平均曲线。ε-贪心是一条斜线，一直按固定速度涨；UCB 和汤普森越来越平，浪费越来越少。按「连续拉」时，细线是这一次的。',
  f:()=>{if(!CMP)return ['\\text{后悔值} = \\textstyle\\sum_t (\\mu^* - \\mu_{a_t})'];const e=CMP.eps[999],u=CMP.ucb[999],s=CMP.ts[999];

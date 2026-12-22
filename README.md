@@ -16,8 +16,9 @@
 | 第5层 | [边走边学怎么走：Q-learning 和 SARSA](https://wuliubao.github.io/bandit-to-rlhf/layer5-q-sarsa.html) | 悬崖边的石板路，每格四根 Q 小柱，ε-贪心边走边试；Q-learning 的目标取下一格最大的 Q，SARSA 用下一步真正要做的动作，学出贴着悬崖和绕开悬崖两条路，讲同策略和离策略 |
 | 第6层 | [表存不下：线性近似](https://wuliubao.github.io/bandit-to-rlhf/layer6-linear.html) | 还是悬崖石板路，地面变滑，位置是两个实数；32 个特征 φ(s) 记下离每块石板中心多近，Q(s, ·) = Wφ(s)，更新只改一行 W[a] += αδφ(s)；比按石板查表学得快、掉得少，讲泛化、把石板切细再查表行不行、特征宽度 σ |
 | 第7层 | [DQN：让网络自己学特征](https://wuliubao.github.io/bandit-to-rlhf/layer7-dqn.html) | 还是滑的悬崖石板路，Q 换成一张小网络（两个数进、32 个 ReLU、四个 Q 出），反向传播一步改两层；经验回放从池里随机抽 32 条一起学，目标网络每 200 步照抄一次；石板上画出 32 个隐藏单元的分界线，拿掉目标网络 Q 值会炸到几百万；max 为什么会高估，最后把查表、线性、网络三层放在一张表里比 |
+| 第8层 | [直接学概率：REINFORCE](https://wuliubao.github.io/bandit-to-rlhf/layer8-reinforce.html) | 不学 Q，直接学每个方向选多大概率。先看一条小走廊，最好的走法是 59% 往右，取最大取不出来；再回到滑的悬崖石板路，同样的 32 个特征过 softmax 变成概率，走完一整局倒着算回报 G，∇log π · G 推一把，就是按回报加权的交叉熵；和 Q-learning、DQN 比，看一局估出来的坡度有多抖 |
 
-后面还有第8到第13层、汇总层和四条支线，从 REINFORCE、Actor-Critic、PPO，再到 RLHF、DPO 和 GRPO。完整路线和每层的设计在 [docs/plan.md](docs/plan.md)，排法参照极客时间《强化学习快速入门与实战》和强化学习 3D 实验台。
+后面还有第9到第13层、汇总层和四条支线，从 Actor-Critic、PPO，再到 RLHF、DPO 和 GRPO。完整路线和每层的设计在 [docs/plan.md](docs/plan.md)，排法参照极客时间《强化学习快速入门与实战》和强化学习 3D 实验台。
 
 ## 风格和组件库
 
@@ -40,7 +41,7 @@ python3 -m http.server 8000
 
 ## 参考实现
 
-`ref/` 里是每一层的 Python 参考实现。随机数和页面里的 `NV.rng`、`NV.gauss` 一模一样（mulberry32 加 Box-Muller），页面的 JS 逐行照着写，每一局的回报、步数和 Python 完全一样（权重这类中间数偶尔在小数第 15 位左右有差别）；小实验用的种子也是用它挑的。
+`ref/` 里是每一层的 Python 参考实现。随机数和页面里的 `NV.rng`、`NV.gauss` 一模一样（mulberry32 加 Box-Muller），页面的 JS 逐行照着写，每一局的回报、步数和 Python 一样（权重这类中间数偶尔在小数第 15 位左右有差别；第8层按概率抽动作，这点差别跑久了可能被放大，见 docs/plan.md）；小实验用的种子也是用它挑的。
 
 ```bash
 cd ref
@@ -55,4 +56,5 @@ python layer6.py       # 第6层：线性近似的 Q-learning，σ = 0.6、查�
 python layer6.py table # 第6层：把石板切成 1 × 1、2 × 2、4 × 4、8 × 8 再查表，和 32 个特征比（各 30 次、每次 3000 局，要几分钟）
 python layer7.py       # 第7层：DQN、拿掉目标网络、只拿最近 32 条、拿掉回放、两样都拿掉，各跑 300 局，加上 max 高估的小算例（纯 Python 手写的网络，要几分钟）
 python layer7_variants.py  # 第7层：Double 和 Dueling 各跑 20 次（要十几分钟到半小时；加一个数字只跑前几个种子）
+python layer8.py       # 第8层：REINFORCE 默认设置、减去平均、整局总回报、步子太大、地面不滑各跑 20 次 × 600 局，加上小走廊的坡度（要几分钟；加一个数字只跑前几个种子）
 ```

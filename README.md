@@ -25,8 +25,9 @@
 | 汇总层 | [算法地图](https://wuliubao.github.io/bandit-to-rlhf/summary.html) | 十四层画成一张能走的地图，每座岛摆着那一层的小模型：修了上一步的什么毛病、还剩什么、实测的数；四条线索看同一个念头怎么一路变样；七种学法在同一条滑的悬崖石板路上各走 3 万步一起比；最后一路回答问题，挑一种学法。附速查表 |
 | 支线 | [MCTS](https://wuliubao.github.io/bandit-to-rlhf/branch-mcts.html) | 接在第3层后面。知道规则、局面却多得算不完，就从眼前往前搜。井字棋的一个局面：乱走的胜率会挑错，试得越多越错；把试过的走法记成一棵树，选择、扩展、模拟、回溯一次看一个动作，看树往有希望的一边长歪，和标准答案对照。最后和它下一盘四子棋 |
 | 支线 | [连续动作：DDPG](https://wuliubao.github.io/bandit-to-rlhf/branch-ddpg.html) | 接在第9层后面。两关节机械臂够目标，每个关节使多大劲是 −1 到 1 的数，挑不出最大的。Critic 猜的分画成一座山，Actor 是山上的绿球，沿着 ∂Q/∂a 往上挪；影子网络每次只跟 1%，拿掉它，猜的分会飞到几十万。和切成格子的 DQN、PPO、TD3 比，最后自己放目标 |
+| 支线 | [模仿学习和逆向 RL](https://wuliubao.github.io/bandit-to-rlhf/branch-imitation.html) | 接在第7层后面。没有分数，只有高手的示范。悬空的弯路上照抄老司机，题都做对了，自己开却越错越远；DAgger 让学生开、老师在旁边标，几轮就好；示范时推他一把，一圈就够。花园里只看园丁的脚印，用最大熵反推出每种地面值多少分，换一张地图照样会走，照抄的就不行 |
 
-后面还有两条支线（模仿学习、离线强化学习）。完整路线和每层的设计在 [docs/plan.md](docs/plan.md)，排法参照极客时间《强化学习快速入门与实战》和强化学习 3D 实验台。
+后面还有一条支线（离线强化学习）。完整路线和每层的设计在 [docs/plan.md](docs/plan.md)，排法参照极客时间《强化学习快速入门与实战》和强化学习 3D 实验台。
 
 ## 风格和组件库
 
@@ -74,6 +75,8 @@ python summary.py      # 汇总层：七种学法在同一条石板路上各走 
 python mcts.py         # 支线 MCTS：井字棋三个局面，带树、c = 0、不带树各搜 20 次看选对几次；四子棋三组对打各 20 局（半分钟左右）
 python ddpg.py         # 支线 DDPG：默认设置 1 万步，γ = 0.99 用和不用目标网络各 5 千步，各 3 个种子（需要 NumPy，一分钟以内；后面的数字是跑几个种子）
 python ddpg_compare.py # 支线 DDPG：同一条机械臂，和切成格子的 DQN、PPO、TD3，还有拿掉一样零件的几种比（需要 NumPy，几分钟；后面的数字是跑几个种子）
+python imitation.py    # 支线 模仿学习：照抄、推一把、换成雷达、DAgger 四轮，花园反推再换图，各 3 个种子（需要 NumPy，半分钟左右；后面的数字是跑几个种子）
+python imitation_stats.py road  # 支线 模仿学习：20 组随机数的统计，road、dagger、garden 三部分分开跑（需要 NumPy，几十秒到十分钟）
 ```
 
 `ref/ddpg_torch.py` 是支线 DDPG 页面里那段 PyTorch 代码，能直接跑。`ref/layer12_torch.py` 和 `ref/layer13_torch.py` 是第12、13层页面里那几段 PyTorch 代码的底子，接在它们后面就能跑。

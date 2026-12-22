@@ -1,0 +1,747 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>强化学习 第13层 DPO 和 GRPO</title>
+<meta name="claude:search" content="强化学习第13层：DPO 和 GRPO。还是第12层那个写下句的小模型：DPO 不学奖励模型，拿两句挑一句的标注直接改策略，学久了两句的概率一起往下掉；GRPO 不要 Critic，同一个上句写八句，减组平均、除以组标准差当优势；奖励能用规矩算时连奖励模型也不要。最后和只微调、PPO 放在一张表里比，可以自己出上句让五个模型一起接。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=JetBrains+Mono:wght@400&family=Noto+Sans+SC:wght@400;600;900&family=Sofia+Sans+Condensed:wght@800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="nnviz/nnviz.css">
+<style>
+.seg{margin-top:10px}
+.fx math{font-size:15px}
+.lb.end{color:#7DD3FC;font-weight:600;font-size:15px}
+.lb.bad{color:#F97316;font-weight:600;font-size:14px}
+.inset{width:min(300px,58%)}
+.inset svg text{font:10px "Instrument Sans",system-ui,sans-serif}
+.key i.dot{border-radius:50%}
+.route{margin-top:clamp(28px,4vw,48px)}
+.route>p{color:var(--mute);margin:0 0 16px;max-width:72ch}
+.crs .soon b{color:#475569}
+.crs span a{display:inline;padding:0;border:0;border-radius:0;background:none;color:var(--acc);text-decoration:none;white-space:normal}
+.crs i{font-style:normal;color:var(--ink)}
+.crs em{font-style:normal;color:#64748B}
+.crs h3{margin:14px 0 0;font-size:13px;font-weight:600;letter-spacing:.12em;color:var(--mute)}
+.crs h3:first-child{margin-top:0}
+.crs a,.crs p{grid-template-columns:5.2em minmax(0,1fr)}
+.crs b{white-space:nowrap}
+@media (max-width:520px){.crs a,.crs p{grid-template-columns:4.3em minmax(0,1fr);gap:10px;padding:10px 12px}.crs b{font-size:18px}}
+.lb.act{color:#64748B;font-size:13px;font-weight:600}
+.lb.act.on{color:#00F2A9}
+.lb.g{color:#00F2A9;font-weight:600;font-size:14px}
+.lb.zi{font:900 23px/1 "Noto Sans SC",system-ui,sans-serif;color:#F8FAFC}
+.lb.zi.u{color:#94A3B8;font-weight:600}
+.lb.zi.n{color:#7DD3FC}
+.lb.zi.r{color:#F97316}
+.lb.zi.s{font-size:19px;font-weight:600}
+.lb.zi.on{color:#00F2A9}
+@media (max-width:520px){.lb.zi{font-size:14px}.lb.zi.s{font-size:12px}}
+.ov .lb.zi{font-size:15px}
+.ov .lb.g{display:none}
+@media (max-width:520px){.ov .lb.zi{font-size:9px}.lb.gv{display:none}.lb.fl{font-size:10px}}
+.tb{width:100%;border-collapse:collapse;font-size:13px;margin-top:12px}
+.tb th,.tb td{padding:7px 4px;border-bottom:1px solid var(--line,#1E293B);text-align:right;font-weight:400;color:var(--mute);white-space:nowrap}
+.tb th:first-child{text-align:left;color:var(--ink);white-space:normal}
+.tb td b{color:#00F2A9;font-weight:600}
+.tb thead th{font-size:12px;color:var(--mute)!important}
+#s7L span{display:inline-block;width:7.8em;font-size:13px}
+[hidden]{display:none!important}
+.lines{list-style:none;margin:0;padding:0;font-size:15px;line-height:1.5}
+.lines li{padding:6px 0;border-bottom:1px solid var(--line,#1E293B)}
+.lines span{color:var(--mute)}
+.lines em{font-style:normal;color:#CBD5E1}
+.lines u{text-decoration:none;color:#64748B;padding:0 6px}
+.lines strong{font-weight:600;color:var(--ink)}
+.side i.n{font-style:normal;color:#7DD3FC}
+.side i.r{font-style:normal;color:#F97316}
+.picks{display:grid;gap:8px}
+.picks button{text-align:left;font-size:18px;padding:12px 14px;white-space:normal}
+.picks button b{color:var(--mute);margin-right:8px;font-weight:600}
+.picks button.win{border-color:#00F2A9;color:#00F2A9}
+.ask{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.ask input{flex:1 1 11em;min-width:0;font:inherit;font-size:16px;color:var(--ink);background:#0B1220;border:1px solid #334155;border-radius:8px;padding:9px 12px}
+.ask input:focus-visible{outline:2px solid #00F2A9;outline-offset:1px}
+.side h3{font-size:14px;margin:0 0 8px;color:var(--ink);font-weight:600}
+.side[hidden]{display:none}
+.side{margin:12px 0 14px}
+.side .row{margin:0}
+.side svg{width:100%;height:auto;display:block;margin-top:10px}
+.side svg text{font:11px "Instrument Sans",system-ui,sans-serif}
+.side p{margin:10px 0 0;font-size:13px;color:var(--mute);line-height:1.6}
+.side p b{color:var(--ink);font-weight:600}
+</style>
+</head>
+<body>
+<header class="band"><div class="in">
+<h1>第13层：各省一样，DPO 和 GRPO</h1>
+<p>第12层的 RLHF 要同时养四个模型。DPO 不要奖励模型，拿“两句里挑一句”的标注直接改策略；GRPO 不要 Critic，同一个上句写好几句，互相比出高低。还是那个 3 万参数、给上句写下句的小模型，考题也一样，最后和 PPO 放在一张表里比。</p>
+</div></header>
+
+<section class="band main"><div class="in">
+<div class="viz">
+  <div class="stage" id="stage"><div class="load" id="load">正在加载 3D 视图…</div><div class="inset" id="inset" hidden><p id="insetT"></p><svg id="insetSvg" viewBox="0 0 280 130" role="img" aria-label="学的过程：损失或奖励模型给的分，和标注员给的分"></svg></div></div>
+  <div class="bar">
+    <button type="button" id="prev">← 上一步</button>
+    <button type="button" id="play" class="pri">播放讲解</button>
+    <button type="button" id="next">下一步 →</button>
+    <button type="button" id="ov">总览</button>
+    <div class="dots" id="dots"></div>
+  </div>
+  <p class="key"><i class="dot" style="background:var(--acc)"></i>智能体，一格一个字往前写 · 字的颜色按标注员的喜好标：<b style="color:#7DD3FC;font-weight:600">夜景的字</b>加分，<b style="color:#F97316;font-weight:600">重复的字</b>扣分。石板上的柱子是每个字的 log 比值：<i style="background:var(--pos)"></i>比原来的模型更想写 <i style="background:var(--neg)"></i>更不想写。方块墙：<i style="background:var(--pos)"></i>正数 <i style="background:var(--neg)"></i>负数，越亮、越高、越厚绝对值越大。</p>
+  <div class="ctrl">
+    <div class="rd"><div class="big"><span id="lG">训练的损失</span><output id="rG">—</output></div><div><span>标注员给的分</span><output id="rA">—</output></div><div><span>离原来多远（KL）</span><output id="rT">—</output></div><div><span id="lN">学了几步</span><output id="rN">0</output></div></div>
+    <div id="cD">
+      <div class="seg" role="group" aria-label="DPO 的 β" style="margin-top:0"><span>拴多紧，β</span><button type="button" data-db="0.05">0.05</button><button type="button" data-db="0.1">0.1</button><button type="button" data-db="0.2">0.2</button><button type="button" data-db="0.5">0.5</button></div>
+      <div class="seg" role="group" aria-label="有多少对标注"><span>标注</span><button type="button" data-dn="1024">1,024 对</button><button type="button" data-dn="256">256 对</button></div>
+    </div>
+    <div id="cG" hidden>
+      <div class="seg" role="group" aria-label="KL 扣多少" style="margin-top:0"><span>KL 扣多少，β</span><button type="button" data-gb="0">0</button><button type="button" data-gb="0.02">0.02</button><button type="button" data-gb="0.05">0.05</button><button type="button" data-gb="0.1">0.1</button><button type="button" data-gb="0.2">0.2</button></div>
+      <div class="seg" role="group" aria-label="一组写几句"><span>一组几句</span><button type="button" data-gk="2">2</button><button type="button" data-gk="4">4</button><button type="button" data-gk="8">8</button><button type="button" data-gk="16">16</button></div>
+      <div class="seg" role="group" aria-label="谁来打分"><span>谁打分</span><button type="button" data-gr="rm1024">奖励模型</button><button type="button" data-gr="">规矩</button></div>
+    </div>
+    <div>
+      <div class="btns"><button type="button" class="pri" id="bTrain">连续跑</button><button type="button" id="bStep">学 8 步</button><button type="button" id="bReset">重新开始</button></div>
+      <p class="status" id="status"></p>
+    </div>
+  </div>
+  <div class="code">
+    <div class="ch"><b>代码</b><span>DPO 和 GRPO 各一份 PyTorch，接在仓库里的 ref/layer13_torch.py（小模型、写句子、标注对）后面就能跑。页面里跑的是自己手写的前向、反向和 Adam，算法一样，随机数不同。高亮的是这一步对应的行，注释里是最近一次的数值</span></div>
+    <pre id="code" aria-label="DPO 和 GRPO 的 Python 代码"></pre>
+  </div>
+</div>
+<aside class="panel">
+  <div class="cnt" id="cnt">总览</div>
+  <h2 id="st">全程总览</h2>
+  <p id="sd"></p>
+  <div class="fx" id="sf"></div>
+  <div class="side" id="s1" hidden>
+    <label class="row" for="sN"><span class="sym" style="font-style:normal;font-size:15px">步</span><input type="range" id="sN" min="0" max="4" step="1" value="0" aria-label="DPO 学到第几步"><output id="vN">0 步</output></label>
+    <svg id="s1Svg" viewBox="0 0 300 88" role="img" aria-label="两句藏着的分"></svg>
+    <p id="s1T"></p>
+    <div class="seg" role="group" aria-label="看哪两句" style="margin-top:12px"><button type="button" data-m1="pair">标注过的一对</button><button type="button" data-m1="own">你写一句</button></div>
+    <div id="own" hidden>
+      <form class="ask" id="ownF"><input id="ownI" type="text" maxlength="8" autocomplete="off" aria-label="你写的下句" value="月月月月月"><button type="submit">打分</button></form>
+      <div class="seg" role="group" aria-label="现成的句子"><button type="button" data-own="月月月月月">月月月月月</button><button type="button" data-own="明月照高楼">明月照高楼</button><button type="button" data-own="花落知多少">花落知多少</button></div>
+      <p id="ownM" style="color:#F97316"></p>
+    </div>
+    <div class="btns" style="margin-top:10px"><button type="button" id="s1N">换一对</button></div>
+  </div>
+  <div class="side" id="s2" hidden>
+    <ul class="lines" id="s2L"></ul>
+    <svg id="s2Svg" viewBox="0 0 300 124" role="img" aria-label="挑中的和没挑中的，log 比值怎么变"></svg>
+    <p id="s2T"></p>
+  </div>
+  <div class="side" id="s3" hidden>
+    <svg id="s3Svg" viewBox="0 0 300 130" role="img" aria-label="不同的 β，学 128 步和 512 步，标注员给多少分"></svg>
+    <p id="s3T"></p>
+  </div>
+  <div class="side" id="s4" hidden>
+    <div class="seg" role="group" aria-label="谁来打分" style="margin-top:0"><button type="button" data-by="rm1024">奖励模型打分</button><button type="button" data-by="rule">按规矩打分</button></div>
+    <svg id="s4Svg" viewBox="0 0 300 212" role="img" aria-label="八句各得多少分，比平均高还是低"></svg>
+    <p id="s4T"></p>
+    <div class="btns" style="margin-top:10px"><button type="button" id="s4N">再写八句</button></div>
+  </div>
+  <div class="side" id="s5" hidden>
+    <ul class="lines" id="s5L"></ul>
+    <svg id="s5Svg" viewBox="0 0 300 130" role="img" aria-label="一组写几句，标注员各给多少分"></svg>
+    <p id="s5T"></p>
+  </div>
+  <div class="side" id="s6" hidden>
+    <ul class="lines" id="s6L"></ul>
+    <svg id="s6Svg" viewBox="0 0 300 130" role="img" aria-label="照奖励模型改和照规矩改，不同的 β 各得多少分"></svg>
+    <p id="s6T"></p>
+  </div>
+  <div class="side" id="s7" hidden>
+    <h3>上句：<span id="s7U"></span></h3>
+    <ul class="lines" id="s7L"></ul>
+    <form class="ask" id="fuF"><input id="fuI" type="text" maxlength="7" autocomplete="off" placeholder="你出一句，比如：白云深处去" aria-label="你出的上句，五个字" style="flex-basis:100%"><button type="submit">五个一起接</button><button type="button" id="fuR">随便来一句</button></form>
+    <p id="fuM" style="color:#F97316"></p>
+    <table class="tb"><thead><tr><th scope="col">20 次平均</th><th scope="col">标注员</th><th scope="col">夜景</th><th scope="col">重复</th><th scope="col">几个模型</th></tr></thead><tbody id="s7B"></tbody></table>
+  </div>
+  <div class="side" id="uw" hidden>
+    <h3>你出上句</h3>
+    <form class="ask" id="uwF"><input id="uwI" type="text" maxlength="7" autocomplete="off" placeholder="比如：白云深处去" aria-label="你出的上句，五个字" style="flex-basis:100%"><button type="submit">接下句</button><button type="button" id="uwR">随便来一句</button></form>
+    <p id="uwT"></p>
+  </div>
+  <p class="fw" id="fw"></p>
+</aside>
+</div></section>
+
+<section class="band flow"><div class="in">
+<div class="cols2">
+<div>
+  <h2>四个小实验</h2>
+  <ol class="tries">
+    <li><span><b>DPO 只有 256 对标注</b>标注少，背得就快：256 对，128 步等于学了 16 遍，损失只剩 0.05，标注员给 −0.89，正好五个字的不到一半，20 次没有一次是正的。同样 256 对，第12层先学奖励模型再跑 PPO，还有 0.25（β = 0.1）。</span><button type="button" data-try="few">设好这个场景</button></li>
+    <li><span><b>DPO 拴松一点：β = 0.05</b>β 小，绳子就松：两句的差要拉得很大，损失才满意，策略也就跑得远。128 步的时候 KL 已经有 9.0（β = 0.2 是 3.9），有重复字的 38%，标注员给的分平均掉回 0 附近。页面上这一次运气比平均好，看粗线更准。</span><button type="button" data-try="loose">设好这个场景</button></li>
+    <li><span><b>GRPO 一组只写 2 句</b>两句比，高的那句优势是 +1，低的是 −1，差 0.01 分和差 2 分推得一样重。20 次平均 0.59，比一组 8 句的 0.70 差一些，但也学会了。</span><button type="button" data-try="two">设好这个场景</button></li>
+    <li><span><b>GRPO 照奖励模型改，还不扣 KL</b>β 调成 0，和第12层的 PPO 一个下场：奖励模型给 1.79，标注员给 −1.8，200 句里不重样的只有 6%。漏洞在奖励模型身上，换谁来学都会钻。</span><button type="button" data-try="free">设好这个场景</button></li>
+  </ol>
+  <p class="note">小模型、字表、标注员、奖励模型和 200 个考题都和第12层一样：标注员是一条写死的规矩，不是真人；考题的上句预训练时可能见过；下句不管押韵平仄。DPO 学 128 步、β = 0.2，是看着考试成绩挑的，已经是它在这里最好的样子。它的 β 和第12层是同一个意思，但分的单位不一样，数不能直接比。GRPO 的原论文把 KL 放在损失里，这里放在奖励里，好让它和第12层的 PPO 只差一处。和同组比，在这道题上并没有比和整批 64 句的平均比更好（试了 5 次，都是 0.70 上下），因为这些上句难度差不多；题目有难有易的时候，才看得出好处。左上角的粗线是事先用参考实现跑好的平均，每种设置 20 次。随机数用种子 1。整页的计算都在你的浏览器里。</p>
+</div>
+<div>
+  <h2>这些零件从哪来</h2>
+  <div class="parts">
+    <div><b>两句的 log 比值</b><span>第10层的概率比 π新 / π旧，取个 log。那里拿它把旧数据折算成新的，这里拿它当分数。</span></div>
+    <div><b>藏着的分那个损失</b><span>第12层学奖励模型的公式，一个字没改，只是打分的换成了策略自己。</span></div>
+    <div><b>减去组平均</b><span>第8层减去平均回报、第9层减去 V(s)，都是同一个念头：和“本来大概能拿多少”比。</span></div>
+    <div><b>裁剪和反复学 4 遍</b><span>第11层的 PPO，原样用上。</span></div>
+    <div><b>只看现成的数据</b><span>DPO 的难处，支线里的离线强化学习也有：数据里没有的，学出来什么样没人管。</span></div>
+  </div>
+</div>
+</div>
+<div class="route">
+  <h2>强化学习这条线</h2>
+  <p>按强化学习自己的脉络排，参照《强化学习快速入门与实战》和 3D 实验台：先一步决策，再一串决策；先价值方法，再策略方法，最后到大模型。每一层只多一两个零件。</p>
+  <div class="crs">
+    <h3>基础：从一步决策到一串决策</h3>
+    <a href="layer0-bandit.html"><b>第0层</b><span><i>多臂老虎机</i>：Q ← Q + α(r − Q)，ε-贪心，5 座岛。<em>第 05 讲。</em></span></a>
+    <a href="layer1-explore.html"><b>第1层</b><span><i>更聪明的探索：UCB 和汤普森采样</i>：不确定性加分、钟形信念和抽样，同一排岛，比谁的后悔值涨得慢。<em>第 05 讲 · 实验台「汤普森采样」。</em></span></a>
+    <a href="layer2-mdp.html"><b>第2层</b><span><i>一串决策：MDP 和回报</i>：状态、转移、折扣 γ，G = r₁ + γr₂ + γ²r₃ + …，回报取平均是价值 V(s)，一条石板走廊。<em>第 01 讲。</em></span></a>
+    <a href="layer3-dp.html"><b>第3层</b><span><i>知道规则就能算：动态规划</i>：贝尔曼方程、策略评估和改进、策略迭代、价值迭代，课程那张 3 × 4 网格。<em>第 01、04 讲。</em></span></a>
+    <a href="layer4-mc-td.html"><b>第4层</b><span><i>不知道规则就去试：蒙特卡洛和 TD</i>：走完倒着算回报 vs 走一步就自举，TD 误差 δ，偏差和方差，还是那张网格。<em>第 02、04 讲。</em></span></a>
+    <h3>价值线：从 Q 表到神经网络</h3>
+    <a href="layer5-q-sarsa.html"><b>第5层</b><span><i>边走边学怎么走：Q-learning 和 SARSA</i>：每格四根 Q 小柱，目标取下一格最大的 Q 还是下一步真正要做的那个，悬崖边学出两条路。<em>第 02 讲 · 实验台「Q-learning 石柱」。</em></span></a>
+    <a href="layer6-linear.html"><b>第6层</b><span><i>表存不下：线性近似</i>：地面变滑，位置是两个实数；32 个特征 φ(s)，Q(s, ·) = Wφ(s)，更新是外积 αδφᵀ，讲泛化和特征宽度。<em>第 02 讲。</em></span></a>
+    <a href="layer7-dqn.html"><b>第7层</b><span><i>DQN：让网络自己学特征</i>：两个数进、32 个 ReLU、四个 Q 出，反向传播一步改两层；经验回放、目标网络，拿掉目标网络 Q 值会炸；max 的高估和 Double。<em>第 02、06 讲 · 实验台「DQN 神经网络」。</em></span></a>
+    <h3>策略线：直接学策略</h3>
+    <a href="layer8-reinforce.html"><b>第8层</b><span><i>直接学概率：REINFORCE</i>：同样的 32 个特征，输出过 softmax 变成四个方向的概率；走完一局倒着算回报 G，∇log π · G 推一把，就是按回报加权的交叉熵；一局估出来的坡度有多抖。<em>第 07 讲。</em></span></a>
+    <a href="layer9-actor-critic.html"><b>第9层</b><span><i>请一个打分的：Actor-Critic</i>：多一行 32 个数估 V(s)，TD 误差 r + V(s′) − V(s) 就是优势，同一个优势教 Actor 和 Critic，每 32 步学一次，不用等走完；GAE 的 λ 在两头之间调，看偏差和方差。<em>第 03、08 讲。</em></span></a>
+    <a href="layer10-trpo.html"><b>第10层</b><span><i>每次只许改这么多：重要性采样和 TRPO</i>：乘上概率比 π新 / π旧，同一批 128 步能反复学，可是会学过头；用 KL 量新旧走法差多远，自然梯度挑方向，步长和回退保证不超过 δ。<em>第 09、10 讲。</em></span></a>
+    <a href="layer11-ppo.html"><b>第11层</b><span><i>改够了就停：PPO</i>：概率比改到 1 ± ε 就不再给好处，一行裁剪换掉自然梯度和来回查，同一批放心反复学；石板路上和 TRPO 比，再换成小车立杆和两张小网络。<em>第 11 讲 · 实验台「PPO 裁剪曲面」。</em></span></a>
+    <h3>大模型时代</h3>
+    <a href="layer12-rlhf.html"><b>第12层</b><span><i>照着人的喜好改：RLHF</i>：一个 3 万参数的小模型写诗，先跟着人写的学，再从“两句挑一句”学出奖励模型，最后用 PPO 一个字一步去改；奖励里扣 KL，不扣就会钻空子。<em>第 13 讲。</em></span></a>
+    <p class="here"><b>第13层</b><span><i>各省一样：DPO 和 GRPO</i>：DPO 不学奖励模型，拿标注对直接改策略；GRPO 不要 Critic，同一个上句写八句互相比；奖励能用规矩算时，奖励模型也不要了（这一页）。<em>第 11、12 讲。</em></span></p>
+    <p class="soon"><b>汇总层</b><span><i>算法地图</i>：两条主线怎样一步步修上一步的毛病，加一张选型图：动作连续吗、能试错吗、奖励从哪来。<em>全课 · 算法选型速查。</em></span></p>
+    <h3>支线：现实里的难题（可以穿插着做）</h3>
+    <p class="soon"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯。<em>第 04 讲，接在第3层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>连续动作：DDPG</i>：确定性策略，沿 Q 对动作的梯度走，两关节机械臂。<em>第 15、21 讲，接在第9层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>模仿学习和逆向 RL</i>：行为克隆、DAgger、从专家示范反推奖励。<em>第 14 讲，接在第7层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只用旧数据，压住数据外动作的 Q 值。<em>第 16–18 讲，接在第7层后面。</em></span></p>
+  </div>
+</div>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="rlhf/rlhf-data.js"></script>
+<script src="rlhf/layer13-data.js"></script>
+<script src="nnviz/nnviz.js"></script>
+<script src="mvworld/mvworld.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const fmt=NV.fmt,tx=NV.tx,live=NV.live,par=v=>v<0?`(${tx(v)})`:tx(v);
+const int=v=>Math.round(v).toLocaleString('en-US').replace(/-/,'−');
+
+/* ---------- 小 Transformer（和 ref/layer12.py 对应：两块，宽 32，2 个头，前馈 64） ---------- */
+const D=32,HD=2,FF=64,NB=2,TM=16,DK=16,COMMA=0,STOP=1,UNK=2,LMAX=8,NIGHT='月夜星光明影霜露晓暮夕';
+const DATA=window.RLHF,VOC=[...DATA.vocab],V=VOC.length,IX=new Map(VOC.map((c,i)=>[c,i])),isNight=VOC.map(c=>NIGHT.includes(c));
+const LAY={};let NPAR=0;{const add=(k,n)=>{LAY[k]=NPAR;NPAR+=n};add('E',V*D);add('P',TM*D);for(let b=0;b<NB;b++){add('Wq'+b,D*D);add('Wk'+b,D*D);add('Wv'+b,D*D);add('Wo'+b,D*D);add('W1'+b,D*FF);add('b1'+b,FF);add('W2'+b,FF*D);add('b2'+b,D)}add('bu',V);add('h',D);add('hb',1)}
+function weights(name){   // 乘回比例；没有打分头的补 0。大多用 int16 存，中途的几份用 int8（字表一行一个比例）
+  const p=new Float64Array(NPAR),w=DATA.w[name];if(!w){const q=DATA.w8[name];for(const k in q){const [s,b]=q[k],r=atob(b),n=r.length,m=Array.isArray(s)?n/s.length:0;for(let i=0;i<n;i++){const c=r.charCodeAt(i);p[LAY[k]+i]=(c>127?c-256:c)*(m?s[Math.floor(i/m)]:s)}}return p}
+  for(const k in w){const [s,b]=w[k],r=atob(b),n=r.length/2;for(let i=0;i<n;i++){let v=r.charCodeAt(2*i)|r.charCodeAt(2*i+1)<<8;if(v>32767)v-=65536;p[LAY[k]+i]=v*s}}return p}
+const F64=n=>new Float64Array(n);
+/* 三个矩阵乘法，四行一组地加，少读写几次内存 */
+function mul(out,A,ao,n,m,W,wo,k){   // out[n×k] = A[n×m] · W[m×k]；m 是 4 的倍数
+  for(let i=0;i<n;i++){const oi=i*k,ai=ao+i*m;for(let c=0;c<k;c++)out[oi+c]=0;
+    for(let j=0;j<m;j+=4){const a=A[ai+j],b=A[ai+j+1],d=A[ai+j+2],e=A[ai+j+3];if(a===0&&b===0&&d===0&&e===0)continue;const w0=wo+j*k,w1=w0+k,w2=w1+k,w3=w2+k;for(let c=0;c<k;c++)out[oi+c]+=a*W[w0+c]+b*W[w1+c]+d*W[w2+c]+e*W[w3+c]}}}
+function mulT(out,A,n,k,W,wo,m){   // out[n×m] = A[n×k] · Wᵀ，W[m×k]；k 是 4 的倍数
+  for(let i=0;i<n;i++){const ai=i*k,oi=i*m;for(let j=0;j<m;j++){let s=0;const wj=wo+j*k;for(let c=0;c<k;c+=4)s+=A[ai+c]*W[wj+c]+A[ai+c+1]*W[wj+c+1]+A[ai+c+2]*W[wj+c+2]+A[ai+c+3]*W[wj+c+3];out[oi+j]=s}}}
+function outer(G,go,A,n,m,B,k){   // G[m×k] += Aᵀ · B，A[n×m]，B[n×k]
+  let i=0;for(;i+3<n;i+=4){const b0=i*k,b1=b0+k,b2=b1+k,b3=b2+k,a0=i*m,a1=a0+m,a2=a1+m,a3=a2+m;for(let j=0;j<m;j++){const a=A[a0+j],b=A[a1+j],d=A[a2+j],e=A[a3+j];if(a===0&&b===0&&d===0&&e===0)continue;const gj=go+j*k;for(let c=0;c<k;c++)G[gj+c]+=a*B[b0+c]+b*B[b1+c]+d*B[b2+c]+e*B[b3+c]}}
+  for(;i<n;i++)for(let j=0;j<m;j++){const a=A[i*m+j];if(a===0)continue;const gj=go+j*k,bi=i*k;for(let c=0;c<k;c++)G[gj+c]+=a*B[bi+c]}}
+function lnF(y,s,x,n){for(let i=0;i<n;i++){const o=i*D;let m=0;for(let j=0;j<D;j++)m+=x[o+j];m/=D;let v=0;for(let j=0;j<D;j++){const e=x[o+j]-m;y[o+j]=e;v+=e*e}const q=Math.sqrt(v/D+1e-5);s[i]=q;for(let j=0;j<D;j++)y[o+j]/=q}}
+function lnB(dx,dy,y,s,n,add){for(let i=0;i<n;i++){const o=i*D;let m=0,t=0;for(let j=0;j<D;j++){m+=dy[o+j];t+=dy[o+j]*y[o+j]}m/=D;t/=D;for(let j=0;j<D;j++){const e=(dy[o+j]-m-y[o+j]*t)/s[i];if(add)dx[o+j]+=e;else dx[o+j]=e}}}
+const DN=TM*D,mkC=()=>({n:0,tok:null,x:F64(DN),y:F64(DN),s:F64(TM),b:[0,1].map(()=>({h:F64(DN),s:F64(TM),q:F64(DN),k:F64(DN),v:F64(DN),a:F64(HD*TM*TM),o:F64(DN),h2:F64(DN),s2:F64(TM),r:F64(TM*FF)}))});
+const T1=F64(DN),T2=F64(DN),T3=F64(TM*FF),T4=F64(DN),T5=F64(DN),T6=F64(DN),T7=F64(DN),TA=F64(TM);
+function body(P,tok,n,C){   // 一句话往前算：每个位置最后的 32 个数在 C.y
+  const x=C.x;C.n=n;C.tok=tok;for(let i=0;i<n;i++){const e=LAY.E+tok[i]*D,p=LAY.P+i*D;for(let j=0;j<D;j++)x[i*D+j]=P[e+j]+P[p+j]}
+  for(let b=0;b<NB;b++){const c=C.b[b];lnF(c.h,c.s,x,n);mul(c.q,c.h,0,n,D,P,LAY['Wq'+b],D);mul(c.k,c.h,0,n,D,P,LAY['Wk'+b],D);mul(c.v,c.h,0,n,D,P,LAY['Wv'+b],D);
+    for(let h=0;h<HD;h++)for(let i=0;i<n;i++){const ao=(h*TM+i)*TM;let mx=-Infinity;for(let j=0;j<=i;j++){let s=0;const qi=i*D+h*DK,kj=j*D+h*DK;for(let d=0;d<DK;d++)s+=c.q[qi+d]*c.k[kj+d];s/=4;c.a[ao+j]=s;if(s>mx)mx=s}
+      let t=0;for(let j=0;j<=i;j++)t+=c.a[ao+j]=Math.exp(c.a[ao+j]-mx);const oi=i*D+h*DK;for(let d=0;d<DK;d++)c.o[oi+d]=0;for(let j=0;j<=i;j++){const a=c.a[ao+j]/=t,vj=j*D+h*DK;for(let d=0;d<DK;d++)c.o[oi+d]+=a*c.v[vj+d]}}
+    mul(T1,c.o,0,n,D,P,LAY['Wo'+b],D);for(let i=0;i<n*D;i++)x[i]+=T1[i];
+    lnF(c.h2,c.s2,x,n);mul(c.r,c.h2,0,n,D,P,LAY['W1'+b],FF);const b1=LAY['b1'+b],b2=LAY['b2'+b];for(let i=0;i<n;i++)for(let j=0;j<FF;j++){const z=c.r[i*FF+j]+P[b1+j];c.r[i*FF+j]=z>0?z:0}
+    mul(T1,c.r,0,n,FF,P,LAY['W2'+b],D);for(let i=0;i<n;i++)for(let j=0;j<D;j++)x[i*D+j]+=T1[i*D+j]+P[b2+j]}
+  lnF(C.y,C.s,x,n);return C;
+}
+function bodyBack(P,G,dy,C){   // dy：损失对 C.y 的梯度；一路往回，累加到 G
+  const n=C.n,dx=T2;lnB(dx,dy,C.y,C.s,n);
+  for(let b=NB-1;b>=0;b--){const c=C.b[b];outer(G,LAY['W2'+b],c.r,n,FF,dx,D);const b1=LAY['b1'+b],b2=LAY['b2'+b];for(let i=0;i<n;i++)for(let j=0;j<D;j++)G[b2+j]+=dx[i*D+j];
+    mulT(T3,dx,n,D,P,LAY['W2'+b],FF);for(let i=0;i<n;i++)for(let j=0;j<FF;j++){const q=i*FF+j;if(c.r[q]<=0)T3[q]=0;else G[b1+j]+=T3[q]}
+    outer(G,LAY['W1'+b],c.h2,n,D,T3,FF);mulT(T1,T3,n,FF,P,LAY['W1'+b],D);lnB(dx,T1,c.h2,c.s2,n,true);
+    outer(G,LAY['Wo'+b],c.o,n,D,dx,D);mulT(T4,dx,n,D,P,LAY['Wo'+b],D);T5.fill(0,0,n*D);T6.fill(0,0,n*D);T7.fill(0,0,n*D);
+    for(let h=0;h<HD;h++)for(let i=0;i<n;i++){const ao=(h*TM+i)*TM,oi=i*D+h*DK;let t=0;for(let j=0;j<=i;j++){let s=0;const vj=j*D+h*DK;for(let d=0;d<DK;d++)s+=T4[oi+d]*c.v[vj+d];TA[j]=s;t+=s*c.a[ao+j]}
+      for(let j=0;j<=i;j++){const a=c.a[ao+j],ds=a*(TA[j]-t)/4,kj=j*D+h*DK;for(let d=0;d<DK;d++){T5[oi+d]+=ds*c.k[kj+d];T6[kj+d]+=ds*c.q[oi+d];T7[kj+d]+=a*T4[oi+d]}}}
+    outer(G,LAY['Wq'+b],c.h,n,D,T5,D);outer(G,LAY['Wk'+b],c.h,n,D,T6,D);outer(G,LAY['Wv'+b],c.h,n,D,T7,D);
+    mulT(T1,T5,n,D,P,LAY['Wq'+b],D);mulT(T5,T6,n,D,P,LAY['Wk'+b],D);mulT(T6,T7,n,D,P,LAY['Wv'+b],D);for(let i=0;i<n*D;i++)T1[i]+=T5[i]+T6[i];lnB(dx,T1,c.h,c.s,n,true)}
+  for(let i=0;i<n;i++){const e=LAY.E+C.tok[i]*D,p=LAY.P+i*D;for(let j=0;j<D;j++){G[e+j]+=dx[i*D+j];G[p+j]+=dx[i*D+j]}}
+}
+function logpAt(P,C,i,out){   // 第 i 个位置后面接每个字的 log 概率；▢ 不许写
+  const y=C.y,o=i*D;let mx=-Infinity;for(let v=0;v<V;v++){if(v===UNK){out[v]=-Infinity;continue}let s=P[LAY.bu+v];const e=LAY.E+v*D;for(let j=0;j<D;j+=4)s+=y[o+j]*P[e+j]+y[o+j+1]*P[e+j+1]+y[o+j+2]*P[e+j+2]+y[o+j+3]*P[e+j+3];out[v]=s;if(s>mx)mx=s}
+  let t=0;for(let v=0;v<V;v++)t+=Math.exp(out[v]-=mx);t=Math.log(t);for(let v=0;v<V;v++)out[v]-=t;return out}
+function lmBack(P,G,dz,C,i,dy){const y=C.y,o=i*D;for(let v=0;v<V;v++){const d=dz[v];if(d===0)continue;const e=LAY.E+v*D;for(let j=0;j<D;j++){G[e+j]+=d*y[o+j];dy[o+j]+=d*P[e+j]}G[LAY.bu+v]+=d}}   // dz：损失对每个字打分的梯度
+const headAt=(P,C,i)=>{let s=P[LAY.hb];for(let j=0;j<D;j++)s+=C.y[i*D+j]*P[LAY.h+j];return s};
+class Adam{constructor(lr){this.m=F64(NPAR);this.v=F64(NPAR);this.t=0;this.lr=lr}
+  step(p,g){this.t++;const a=1-.9**this.t,b=1-.999**this.t,{m,v,lr}=this;for(let i=0;i<NPAR;i++){const q=g[i];m[i]=.9*m[i]+.1*q;v[i]=.999*v[i]+.001*q*q;p[i]-=lr*(m[i]/a)/(Math.sqrt(v[i]/b)+1e-8)}}}
+/* ---------- 数据：上句、下句、标注对 ---------- */
+const enc=t=>[...t].map(c=>IX.get(c)),dec=a=>{let s='';for(const i of a){if(i===STOP)break;s+=VOC[i]}return s};
+const UPS=DATA.up.map(t=>[...enc(t),COMMA]),DOWNS=DATA.down.map(t=>[...enc(t),STOP]),padA=t=>{const a=enc(t);if(a.length<LMAX)a.push(STOP);return a};
+const PAIRS=DATA.pairs.map(([u,a,b])=>({u,a:padA(a),b:padA(b),ta:a,tb:b}));   // a 是标注员挑中的
+const fiveOK=a=>a.length===6&&a[5]===STOP&&a.slice(0,5).every(x=>x>UNK);
+function gold(a){if(!fiveOK(a))return -2;const t=a.slice(0,5);return (t.some(x=>isNight[x])?1:0)-(5-new Set(t).size)}   // 标注员心里的分
+const CC=mkC(),CD=mkC(),LP1=F64(V);
+function writeOne(P,u,r,keep){   // 照概率写一句下句；keep 时把每一步的概率也留下（只给画面用）
+  const t=u.slice(),a=[],lp=[],ks=[];for(let k=0;k<LMAX;k++){body(P,t,t.length,CC);logpAt(P,CC,t.length-1,LP1);const c=pickC(LP1,r());a.push(c);lp.push(LP1[c]);if(keep)ks.push(Float64Array.from(LP1));t.push(c);if(c===STOP)break}return {a,lp,ks}}
+function pickC(lp,u){let a=0;for(;a<V-1;a++){const p=Math.exp(lp[a]);if(u<p)return a;u-=p}return a}
+function scoreOf(P,u,a){const t=[...u,...a];body(P,t,t.length,CC);return headAt(P,CC,t.length-1)}
+const GRD=F64(NPAR),DY=F64(DN),DZ=F64(V);
+/* 一批一起写，写到句号为止；一轮一轮、一句一句取随机数，和参考实现的顺序一样。每 16 句停一下（yield），页面不会卡住 */
+function* writeAll(P,U,r){
+  const A=U.map(()=>[]),LP=U.map(()=>[]),live=U.map(()=>true),t=U.map(u=>u.slice());
+  for(let k=0;k<LMAX&&live.some(Boolean);k++)for(let i=0;i<U.length;i++){if(!live[i])continue;body(P,t[i],t[i].length,CC);logpAt(P,CC,t[i].length-1,LP1);const c=pickC(LP1,r());A[i].push(c);LP[i].push(LP1[c]);t[i].push(c);if(c===STOP)live[i]=false;if(i%16===15)yield}
+  return {A,LP}}
+function logps(P,u,a){const X=[...u,...a];body(P,X,X.length-1,CC);return a.map((c,k)=>logpAt(P,CC,5+k,LP1)[c])}   // 一句里每个字的 log π
+let REF=null;const RMW={};const refW=()=>REF||(REF=weights('sft')),rmW=k=>RMW[k]||(RMW[k]=weights(k));
+const sum=a=>a.reduce((x,y)=>x+y,0),mean=a=>sum(a)/a.length;
+const drain=g=>{let x;do x=g.next();while(!x.done);return x.value};
+/* ---------- 1 DPO：一步 32 对；藏着的分 = β·(log π − log π_SFT) ---------- */
+const LPS=[0,1].map(()=>[...Array(LMAX)].map(()=>F64(V))),FREF=[];
+const fref=i=>FREF[i]||(FREF[i]=[sum(logps(refW(),UPS[PAIRS[i].u],PAIRS[i].a)),sum(logps(refW(),UPS[PAIRS[i].u],PAIRS[i].b))]);   // 原来的模型写这一对的 log 概率
+function newDPO(p,seed=1){return {kind:'dpo',p,pi:weights('sft'),o:new Adam(1e-3),r:NV.rng(seed),rl:NV.rng(seed+2000),q:[],at:0,n:0,hist:[],look:[],last:null,see:null}}
+function* dpoStep(S,B=32){
+  if(S.at>=S.q.length){S.q=[...Array(S.p.n).keys()];for(let i=S.p.n-1;i>0;i--){const j=Math.floor(S.r()*(i+1));[S.q[i],S.q[j]]=[S.q[j],S.q[i]]}S.at=0}
+  const ids=S.q.slice(S.at,S.at+B),m=ids.length,dw=[],dz=[];S.at+=B;GRD.fill(0);let loss=0,ok=0;
+  for(let h=0;h<m;h++){const x=PAIRS[ids[h]],f=fref(ids[h]),g=[0,0];
+    [[x.a,CC],[x.b,CD]].forEach(([a,C],q)=>{const X=[...UPS[x.u],...a];body(S.pi,X,X.length-1,C);let s=0;a.forEach((c,k)=>s+=logpAt(S.pi,C,5+k,LPS[q][k])[c]);g[q]=s-f[q]});
+    const z=S.p.beta*(g[0]-g[1]),k0=-S.p.beta/(1+Math.exp(z))/m;loss+=(z>0?Math.log1p(Math.exp(-z)):-z+Math.log1p(Math.exp(z)))/m;ok+=z>0?1/m:0;dw.push(g[0]);dz.push(g[1]);
+    [[x.a,CC,k0],[x.b,CD,-k0]].forEach(([a,C,w],q)=>{DY.fill(0);a.forEach((c,k)=>{const l=LPS[q][k];for(let v=0;v<V;v++)DZ[v]=-Math.exp(l[v])*w;DZ[c]+=w;lmBack(S.pi,GRD,DZ,C,5+k,DY)});bodyBack(S.pi,GRD,DY,C)});if(h%4===3)yield}
+  S.o.step(S.pi,GRD);S.n++;S.last={ids,dw,dz};S.hist.push({loss,w:mean(dw),z:mean(dz),ok});
+}
+function* peek(S,n=64){   // 旁观：让它写 64 句，不参加学习
+  const U=DATA.test.slice(0,n).map(i=>UPS[i]),{A,LP}=yield* writeAll(S.pi,U,S.rl),kl=[];
+  for(let i=0;i<n;i++){const f=logps(refW(),U[i],A[i]);kl.push(LP[i].map((v,k)=>v-f[k]));if(i%16===15)yield}
+  S.see={U,A,kl};S.look.push({n:S.n,g:mean(A.map(gold)),kl:mean(kl.map(sum))});
+}
+/* ---------- 2 GRPO：同一个上句写 K 句，和这一组的平均比 ---------- */
+const GB=64,GEP=4,GEPS=.2;
+const groupA=(Q,K)=>{const a=[];for(let i=0;i<Q.length;i+=K){const q=Q.slice(i,i+K),m=mean(q),s=Math.sqrt(mean(q.map(v=>(v-m)**2)))+1e-4;q.forEach(v=>a.push((v-m)/s))}return a};   // 减组平均、除以组标准差
+const judge=(rm,u,a)=>rm?(scoreOf(rmW(rm),u,a)-DATA.norm[rm][0])/DATA.norm[rm][1]:gold(a);
+function newGRPO(p,seed=1){return {kind:'grpo',p,pi:weights('sft'),o:new Adam(1e-3),ru:NV.rng(seed),ra:NV.rng(seed+1000),n:0,hist:[],last:null}}
+function* grpoRound(S,B=GB){
+  const K=S.p.K,U=[];for(let g=0;g<B/K;g++){const u=UPS[DATA.tune[Math.floor(S.ru()*DATA.tune.length)]];for(let k=0;k<K;k++)U.push(u)}
+  const {A,LP}=yield* writeAll(S.pi,U,S.ra),R=[],kl=[];let N=0;
+  for(let i=0;i<B;i++){N+=A[i].length;const f=logps(refW(),U[i],A[i]);kl.push(LP[i].map((v,k)=>v-f[k]));R.push(judge(S.p.rm,U[i],A[i]));if(i%16===15)yield}
+  const Q=R.map((r,i)=>r-S.p.beta*sum(kl[i])),a=groupA(Q,K);let stop=0;
+  S.last={U,A,LP,kl,R,Q,a,K};S.hist.push({r:mean(R),g:mean(A.map(gold)),kl:mean(kl.map(sum))});
+  for(let e=0;e<GEP;e++){GRD.fill(0);
+    for(let i=0;i<B;i++){const X=[...U[i],...A[i]];if(a[i]===0){if(i%4===3)yield;continue}body(S.pi,X,X.length-1,CC);DY.fill(0);let any=false;
+      A[i].forEach((c,k)=>{logpAt(S.pi,CC,5+k,LP1);const x=Math.exp(LP1[c]-LP[i][k]);if(a[i]>0?x>1+GEPS:x<1-GEPS){if(e===GEP-1)stop++;return}any=true;const w=-(x*a[i])/N;for(let v=0;v<V;v++)DZ[v]=-Math.exp(LP1[v])*w;DZ[c]+=w;lmBack(S.pi,GRD,DZ,CC,5+k,DY)});   // 第11层的裁剪
+      if(any)bodyBack(S.pi,GRD,DY,CC);if(i%4===3)yield}
+    S.o.step(S.pi,GRD);yield}
+  S.last.stop=stop;S.last.N=N;S.n++;
+}
+function exam(P,ref,seed=5){   // 考试：200 个没用来学过的上句，每句写一次
+  const U=DATA.test.map(i=>UPS[i]),{A,LP}=drain(writeAll(P,U,NV.rng(seed))),T=A.map(dec),av=f=>A.reduce((s,a,i)=>s+f(a,i),0)/A.length;let kl=0;
+  if(ref)A.forEach((a,i)=>{const X=[...U[i],...a];body(ref,X,X.length-1,CC);a.forEach((c,k)=>kl+=(LP[i][k]-logpAt(ref,CC,5+k,LP1)[c])/A.length)});
+  return {gold:av(gold),five:av(a=>fiveOK(a)?1:0),night:av(a=>a.slice(0,5).some(x=>isNight[x])?1:0),rep:av((a,i)=>new Set(T[i]).size<[...T[i]].length?1:0),uniq:new Set(T).size/T.length,kl,text:T};
+}
+/* ---------- 引擎到此为止；下面是页面 ---------- */
+const MODELS={};const model=k=>MODELS[k]||(MODELS[k]=weights(k));
+const DBG=[.05,.1,.2,.5],BGRID=[0,.02,.05,.1,.2],KGRID=[2,4,8,16];
+const DDEF={beta:.2,n:1024},GDEF={beta:.1,rm:'rm1024',K:8},cfgD={...DDEF},cfgG={...GDEF};
+let RUN=newGRPO({...cfgG},1);                     // 正在跑的那一个：DPO 或 GRPO
+const PRE={"d1024|0.05":{"l":[0.692,0.691,0.69,0.686,0.651,0.646,0.647,0.65,0.621,0.62,0.62,0.625,0.595,0.591,0.591,0.595,0.561,0.559,0.564,0.563,0.528,0.526,0.528,0.529,0.485,0.492,0.493,0.495,0.454,0.452,0.457,0.457,0.413,0.416,0.425,0.421,0.373,0.379,0.386,0.391,0.343,0.342,0.35,0.359,0.304,0.316,0.319,0.328,0.279,0.283,0.285,0.29,0.253,0.258,0.255,0.263,0.224,0.223,0.232,0.233,0.199,0.201,0.202,0.211],"w":[-0.459,-1.463,-2.559,-3.356,-3.697,-4.69,-6.009,-6.74,-6.264,-7.138,-7.867,-7.909,-7.592,-7.915,-8.698,-9.498,-8.457,-9.932,-10.663,-10.346,-10.425,-11.134,-11.815,-11.985,-11.565,-12.817,-13.548,-13.608,-13.819,-14.626,-15.082,-15.811,-15.249,-16.049,-16.671,-17.777,-16.923,-18.621,-18.734,-19.256,-18.413,-20.026,-20.36,-21.026,-20.941,-21.234,-21.714,-22.912,-22.212,-22.462,-23.886,-23.835,-23.727,-24.446,-24.698,-25.924,-24.483,-25.716,-25.738,-27.642,-25.861,-27.241,-27.05,-28.872],"z":[-0.507,-1.636,-2.829,-3.826,-5.638,-6.941,-8.265,-8.916,-9.714,-10.665,-11.448,-11.272,-12.297,-12.807,-13.711,-14.375,-14.849,-16.582,-17.08,-16.805,-18.676,-19.536,-20.227,-20.358,-22.19,-23.231,-23.991,-24.058,-26.43,-27.647,-27.803,-28.734,-30.732,-31.573,-31.637,-33.112,-35.24,-36.913,-36.658,-37.058,-39.225,-41.238,-41.186,-41.362,-45.087,-44.933,-45.206,-45.901,-48.869,-49.212,-50.667,-50.362,-53.197,-53.721,-54.419,-55.376,-57.176,-58.842,-58.09,-60.248,-61.86,-62.988,-62.841,-64.33],"g":[0.032,0.113,0.077,0.125,0.309,0.259,0.28,0.023,0.23,0.102,0.07,-0.016,0.162,-0.022,0.108,-0.062,-0.004,-0.045,-0.311,-0.182,-0.153,-0.294,-0.348,-0.376,-0.283,-0.456,-0.416,-0.381,-0.414,-0.532,-0.502,-0.55,-0.444,-0.603,-0.592,-0.623,-0.67,-0.741,-0.621,-0.702,-0.677,-0.715,-0.714,-0.752,-0.805,-0.81,-0.805,-0.855,-0.75,-0.859,-0.793,-0.92,-0.874,-0.865,-0.936,-0.844,-0.852,-0.915,-0.934,-1.005,-1.003,-0.953,-0.996,-0.992,-1.027]},"d1024|0.1":{"l":[0.693,0.691,0.691,0.686,0.622,0.615,0.619,0.622,0.572,0.573,0.572,0.583,0.528,0.527,0.531,0.533,0.483,0.481,0.487,0.491,0.44,0.436,0.441,0.444,0.388,0.396,0.403,0.403,0.353,0.354,0.361,0.361,0.313,0.316,0.327,0.325,0.278,0.278,0.286,0.296,0.247,0.246,0.254,0.263,0.216,0.217,0.223,0.231,0.19,0.191,0.199,0.2,0.165,0.169,0.173,0.175,0.147,0.144,0.153,0.157,0.127,0.127,0.129,0.136],"w":[-0.427,-1.279,-2.083,-2.426,-2.369,-2.937,-3.506,-3.754,-3.32,-3.907,-4.268,-4.403,-4.005,-4.396,-4.69,-5.141,-4.52,-5.18,-5.579,-5.568,-5.458,-5.915,-6.107,-6.227,-5.768,-6.764,-7.054,-7.169,-6.725,-7.397,-7.679,-8.036,-7.483,-8.151,-8.694,-8.609,-8.25,-9.077,-9.257,-9.661,-9.352,-9.671,-10.51,-10.641,-10.15,-10.729,-10.895,-11.843,-11.14,-11.869,-11.756,-12.371,-11.886,-12.807,-13.245,-13.132,-13.096,-13.654,-13.704,-14.34,-13.852,-14.424,-14.748,-15.441],"z":[-0.478,-1.449,-2.334,-2.836,-4.175,-4.954,-5.513,-5.711,-6.377,-7.028,-7.459,-7.342,-8.222,-8.729,-8.962,-9.358,-9.989,-10.814,-11.117,-11.006,-12.305,-12.936,-12.986,-13.056,-14.217,-15.106,-15.25,-15.399,-16.501,-17.311,-17.309,-17.82,-18.87,-19.575,-19.803,-19.771,-21.208,-22.203,-22.081,-22.187,-23.833,-24.38,-24.981,-24.778,-26.383,-27.1,-26.991,-27.615,-29.043,-30.002,-29.315,-30.031,-31.595,-32.466,-32.738,-32.563,-34.32,-35.326,-34.875,-35.257,-36.862,-37.674,-37.792,-38.23],"g":[0.032,0.108,0.098,0.187,0.366,0.426,0.352,0.348,0.388,0.25,0.284,0.387,0.404,0.305,0.286,0.335,0.39,0.23,0.179,0.206,0.233,0.177,0.094,0.119,0.151,-0.052,-0.084,-0.017,-0.035,-0.119,-0.114,-0.137,-0.127,-0.227,-0.184,-0.14,-0.195,-0.231,-0.248,-0.216,-0.277,-0.285,-0.342,-0.355,-0.324,-0.438,-0.425,-0.359,-0.399,-0.452,-0.452,-0.422,-0.417,-0.493,-0.589,-0.534,-0.541,-0.512,-0.541,-0.655,-0.596,-0.518,-0.603,-0.655,-0.647]},"d1024|0.2":{"l":[0.695,0.698,0.7,0.691,0.58,0.571,0.577,0.583,0.501,0.503,0.501,0.517,0.436,0.439,0.441,0.444,0.375,0.375,0.382,0.39,0.323,0.321,0.33,0.329,0.27,0.272,0.279,0.287,0.23,0.233,0.238,0.237,0.193,0.193,0.202,0.202,0.165,0.163,0.165,0.174,0.137,0.136,0.144,0.148,0.117,0.117,0.12,0.128,0.1,0.101,0.104,0.106,0.087,0.087,0.088,0.091,0.073,0.074,0.075,0.079,0.064,0.064,0.066,0.067],"w":[-0.381,-1.015,-1.441,-1.539,-1.259,-1.394,-1.526,-1.678,-1.345,-1.592,-1.757,-1.908,-1.537,-1.801,-2.089,-2.373,-1.927,-2.255,-2.612,-2.578,-2.277,-2.587,-2.805,-3.032,-2.679,-3.028,-3.425,-3.298,-2.993,-3.492,-3.581,-3.714,-3.424,-3.764,-3.981,-4.014,-3.75,-4.057,-4.436,-4.548,-4.163,-4.471,-4.739,-4.782,-4.507,-4.807,-5.031,-5.466,-4.823,-5.228,-5.299,-5.637,-5.284,-5.678,-5.725,-5.998,-5.629,-6.086,-6.106,-6.342,-6.032,-6.244,-6.627,-6.675],"z":[-0.434,-1.176,-1.668,-1.877,-2.857,-3.13,-3.226,-3.343,-3.977,-4.241,-4.497,-4.472,-5.144,-5.449,-5.757,-6.004,-6.568,-6.983,-7.279,-7.143,-7.918,-8.318,-8.413,-8.723,-9.43,-9.819,-10.182,-9.874,-10.72,-11.302,-11.24,-11.492,-12.213,-12.624,-12.647,-12.736,-13.479,-13.93,-14.307,-14.138,-14.922,-15.377,-15.366,-15.286,-16.191,-16.545,-16.727,-16.847,-17.362,-17.863,-17.712,-18.022,-18.588,-19.098,-19.09,-19.266,-19.84,-20.422,-20.38,-20.34,-21.068,-21.435,-21.563,-21.592],"g":[0.032,0.098,0.143,0.264,0.349,0.353,0.386,0.401,0.395,0.312,0.387,0.42,0.42,0.402,0.386,0.458,0.411,0.416,0.407,0.425,0.4,0.386,0.393,0.362,0.373,0.374,0.352,0.327,0.33,0.299,0.307,0.295,0.316,0.241,0.266,0.234,0.309,0.241,0.141,0.205,0.169,0.103,0.083,0.096,0.12,0.197,0.123,0.049,0.101,0.069,0.048,0.008,0.006,-0.002,-0.016,-0.023,-0.022,-0.041,-0.088,-0.047,-0.076,-0.065,-0.069,-0.119,-0.08]},"d1024|0.5":{"l":[0.714,0.739,0.742,0.737,0.502,0.482,0.493,0.5,0.368,0.371,0.372,0.388,0.28,0.282,0.288,0.294,0.216,0.214,0.22,0.228,0.164,0.165,0.169,0.171,0.125,0.127,0.129,0.136,0.098,0.099,0.101,0.101,0.076,0.076,0.079,0.082,0.062,0.061,0.062,0.066,0.049,0.05,0.052,0.054,0.041,0.042,0.043,0.045,0.034,0.036,0.036,0.037,0.03,0.03,0.03,0.032,0.026,0.026,0.026,0.028,0.023,0.023,0.023,0.024],"w":[-0.289,-0.614,-0.77,-0.789,-0.321,-0.274,-0.325,-0.368,-0.072,-0.155,-0.225,-0.278,-0.021,-0.106,-0.238,-0.371,-0.08,-0.216,-0.354,-0.418,-0.248,-0.33,-0.466,-0.59,-0.367,-0.535,-0.688,-0.662,-0.519,-0.667,-0.728,-0.846,-0.702,-0.829,-0.968,-0.961,-0.788,-0.952,-1.117,-1.151,-1.039,-1.113,-1.24,-1.19,-1.1,-1.209,-1.294,-1.44,-1.253,-1.344,-1.417,-1.495,-1.422,-1.433,-1.539,-1.617,-1.485,-1.58,-1.618,-1.766,-1.606,-1.647,-1.759,-1.766],"z":[-0.342,-0.746,-0.958,-1.009,-1.659,-1.703,-1.718,-1.731,-2.174,-2.248,-2.348,-2.322,-2.782,-2.898,-3.023,-3.151,-3.479,-3.68,-3.801,-3.835,-4.297,-4.414,-4.525,-4.684,-5.025,-5.221,-5.388,-5.253,-5.69,-5.882,-5.904,-6.112,-6.401,-6.608,-6.684,-6.661,-6.96,-7.151,-7.341,-7.254,-7.692,-7.742,-7.824,-7.713,-8.128,-8.2,-8.266,-8.327,-8.613,-8.694,-8.718,-8.776,-9.043,-9.092,-9.217,-9.261,-9.415,-9.55,-9.607,-9.662,-9.786,-9.934,-9.959,-9.98],"g":[0.032,0.116,0.164,0.214,0.259,0.262,0.248,0.276,0.256,0.277,0.252,0.288,0.284,0.295,0.28,0.321,0.352,0.313,0.343,0.346,0.342,0.355,0.352,0.36,0.341,0.353,0.373,0.363,0.359,0.381,0.38,0.337,0.371,0.34,0.395,0.363,0.351,0.358,0.376,0.35,0.359,0.38,0.377,0.391,0.382,0.355,0.37,0.33,0.319,0.337,0.32,0.347,0.334,0.331,0.339,0.366,0.347,0.321,0.378,0.321,0.309,0.332,0.328,0.323,0.325]},"d256|0.05":{"l":[0.695,0.65,0.617,0.584,0.548,0.512,0.475,0.439,0.405,0.373,0.342,0.314,0.287,0.265,0.244,0.225,0.207,0.191,0.177,0.165,0.153,0.142,0.132,0.122,0.113,0.104,0.096,0.088,0.081,0.075,0.069,0.064,0.06,0.056,0.052,0.049,0.045,0.042,0.04,0.037,0.035,0.033,0.031,0.03,0.028,0.027,0.026,0.024,0.023,0.022,0.021,0.021,0.02,0.019,0.018,0.017,0.017,0.016,0.015,0.015,0.014,0.014,0.014,0.013],"w":[-0.492,-0.96,-2.051,-3.542,-3.683,-5.129,-4.959,-5.19,-5.538,-5.279,-5.316,-5.296,-5.22,-5.247,-5.149,-5.062,-5.08,-5.014,-5.062,-5.308,-5.577,-5.863,-6.201,-6.774,-7.46,-7.964,-8.523,-9.185,-9.693,-10.122,-10.614,-11.083,-11.502,-11.698,-11.933,-12.492,-12.563,-12.787,-13.112,-13.356,-13.685,-13.757,-13.995,-14.138,-14.402,-14.51,-14.741,-14.81,-14.925,-15.194,-15.261,-15.523,-15.409,-15.63,-15.75,-15.826,-15.994,-16.047,-16.078,-16.212,-16.299,-16.398,-16.448,-16.577],"z":[-0.449,-2.84,-5.459,-8.572,-10.526,-13.923,-15.751,-18.068,-20.582,-22.46,-24.707,-26.847,-28.981,-30.914,-32.803,-34.563,-36.542,-38.263,-40.035,-41.86,-43.801,-45.765,-47.841,-50.221,-52.689,-55.052,-57.503,-60.034,-62.398,-64.612,-66.847,-68.923,-70.913,-72.652,-74.444,-76.531,-78.085,-79.78,-81.431,-83.01,-84.597,-85.959,-87.366,-88.555,-89.975,-91.204,-92.521,-93.647,-94.73,-95.986,-96.943,-98.123,-99.017,-100.176,-101.123,-102.106,-103.104,-103.901,-104.821,-105.698,-106.468,-107.324,-108.088,-108.933],"g":[0.032,0.105,0.17,0.0,-0.314,-0.618,-0.517,-0.891,-0.735,-0.772,-0.741,-0.81,-0.713,-0.681,-0.735,-0.829,-0.897,-0.927,-0.958,-0.98,-1.125,-1.141,-1.246,-1.354,-1.402,-1.503,-1.591,-1.564,-1.634,-1.684,-1.727,-1.706,-1.765,-1.742,-1.776,-1.792,-1.789,-1.816,-1.837,-1.815,-1.805,-1.863,-1.849,-1.84,-1.845,-1.874,-1.827,-1.86,-1.868,-1.902,-1.891,-1.88,-1.87,-1.908,-1.898,-1.889,-1.911,-1.903,-1.917,-1.911,-1.918,-1.909,-1.933,-1.919,-1.906]},"d256|0.1":{"l":[0.697,0.613,0.558,0.505,0.452,0.402,0.354,0.311,0.273,0.238,0.209,0.182,0.159,0.139,0.123,0.107,0.095,0.085,0.076,0.068,0.061,0.056,0.051,0.047,0.043,0.04,0.037,0.034,0.031,0.029,0.027,0.025,0.023,0.022,0.02,0.019,0.017,0.016,0.015,0.014,0.013,0.012,0.011,0.01,0.009,0.009,0.008,0.008,0.007,0.006,0.006,0.006,0.005,0.005,0.005,0.004,0.004,0.004,0.004,0.004,0.003,0.003,0.003,0.003],"w":[-0.463,-0.67,-1.196,-1.604,-1.734,-2.657,-2.865,-3.181,-3.395,-3.325,-3.722,-3.43,-3.463,-3.566,-3.56,-3.471,-3.544,-3.59,-3.526,-3.587,-3.63,-3.561,-3.6,-3.749,-3.744,-3.889,-3.845,-4.045,-4.2,-4.288,-4.49,-4.736,-4.976,-5.21,-5.507,-5.84,-6.21,-6.572,-6.912,-7.423,-7.736,-8.262,-8.647,-9.095,-9.572,-9.937,-10.45,-10.838,-11.185,-11.597,-11.978,-12.296,-12.698,-13.031,-13.296,-13.661,-13.95,-14.224,-14.564,-14.78,-15.103,-15.383,-15.635,-15.774],"z":[-0.42,-2.515,-4.463,-6.303,-7.937,-10.523,-12.374,-14.304,-16.136,-17.728,-19.769,-21.042,-22.623,-24.182,-25.637,-27.003,-28.385,-29.713,-30.843,-32.093,-33.214,-34.158,-35.15,-36.237,-37.096,-38.111,-38.912,-39.939,-40.891,-41.772,-42.733,-43.786,-44.816,-45.863,-47.017,-48.199,-49.451,-50.71,-51.981,-53.413,-54.669,-56.12,-57.444,-58.817,-60.183,-61.438,-62.772,-64.031,-65.227,-66.478,-67.663,-68.752,-69.906,-70.984,-71.971,-73.002,-73.957,-74.877,-75.839,-76.665,-77.572,-78.406,-79.238,-79.879],"g":[0.032,0.102,0.196,0.112,-0.07,-0.326,-0.406,-0.682,-0.745,-0.895,-0.814,-0.865,-0.852,-0.911,-0.995,-0.952,-1.012,-0.929,-0.984,-1.062,-0.929,-0.988,-1.084,-1.112,-1.109,-1.098,-1.22,-1.196,-1.267,-1.287,-1.303,-1.372,-1.398,-1.472,-1.502,-1.595,-1.57,-1.595,-1.625,-1.688,-1.746,-1.755,-1.761,-1.749,-1.8,-1.796,-1.81,-1.81,-1.834,-1.84,-1.831,-1.863,-1.855,-1.895,-1.866,-1.865,-1.881,-1.89,-1.884,-1.916,-1.88,-1.874,-1.899,-1.909,-1.905]},"d256|0.2":{"l":[0.705,0.555,0.466,0.39,0.325,0.267,0.22,0.179,0.148,0.121,0.101,0.085,0.071,0.061,0.052,0.045,0.039,0.035,0.031,0.027,0.025,0.022,0.02,0.019,0.017,0.016,0.014,0.013,0.012,0.012,0.011,0.01,0.009,0.009,0.008,0.008,0.007,0.007,0.007,0.006,0.006,0.005,0.005,0.005,0.005,0.004,0.004,0.004,0.004,0.004,0.003,0.003,0.003,0.003,0.003,0.003,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002],"w":[-0.413,-0.291,-0.229,-0.147,-0.196,-0.438,-0.769,-0.947,-1.349,-1.407,-1.788,-1.668,-2.035,-1.958,-2.027,-2.203,-2.096,-2.162,-2.314,-2.234,-2.336,-2.354,-2.323,-2.475,-2.393,-2.562,-2.439,-2.583,-2.586,-2.575,-2.654,-2.664,-2.694,-2.728,-2.803,-2.799,-2.902,-2.902,-2.981,-3.038,-3.092,-3.204,-3.273,-3.331,-3.512,-3.532,-3.736,-3.787,-3.974,-4.084,-4.247,-4.416,-4.566,-4.748,-4.949,-5.101,-5.33,-5.486,-5.731,-5.88,-6.167,-6.31,-6.507,-6.736],"z":[-0.372,-2.064,-3.238,-4.334,-5.57,-7.066,-8.619,-10.0,-11.529,-12.663,-14.087,-14.84,-16.173,-16.887,-17.721,-18.677,-19.277,-19.973,-20.765,-21.269,-21.922,-22.456,-22.902,-23.549,-23.901,-24.495,-24.795,-25.352,-25.731,-26.091,-26.55,-26.906,-27.285,-27.65,-28.056,-28.368,-28.803,-29.105,-29.5,-29.865,-30.232,-30.673,-31.057,-31.415,-31.938,-32.271,-32.817,-33.17,-33.707,-34.136,-34.649,-35.147,-35.631,-36.16,-36.71,-37.2,-37.782,-38.28,-38.889,-39.374,-40.021,-40.498,-41.041,-41.611],"g":[0.032,0.111,0.183,0.213,0.027,0.001,-0.253,-0.309,-0.634,-0.58,-0.742,-0.811,-0.825,-0.852,-1.005,-0.938,-1.002,-1.01,-1.009,-0.989,-0.992,-0.995,-1.048,-1.02,-1.059,-1.098,-1.137,-1.14,-1.127,-1.134,-1.116,-1.21,-1.163,-1.177,-1.209,-1.169,-1.234,-1.244,-1.24,-1.245,-1.287,-1.291,-1.27,-1.289,-1.365,-1.33,-1.345,-1.334,-1.402,-1.374,-1.455,-1.477,-1.47,-1.495,-1.548,-1.509,-1.568,-1.58,-1.562,-1.647,-1.598,-1.617,-1.663,-1.663,-1.687]},"d256|0.5":{"l":[0.738,0.436,0.289,0.199,0.141,0.103,0.077,0.06,0.048,0.039,0.033,0.028,0.024,0.021,0.018,0.016,0.015,0.013,0.012,0.011,0.01,0.009,0.008,0.008,0.007,0.007,0.006,0.006,0.005,0.005,0.005,0.005,0.004,0.004,0.004,0.004,0.003,0.003,0.003,0.003,0.003,0.003,0.003,0.003,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.002,0.001,0.001,0.001,0.001,0.001,0.001],"w":[-0.315,0.153,0.477,0.676,0.755,0.771,0.781,0.757,0.69,0.632,0.592,0.508,0.445,0.369,0.318,0.284,0.201,0.161,0.104,0.07,0.021,-0.035,-0.052,-0.098,-0.165,-0.17,-0.187,-0.249,-0.286,-0.294,-0.324,-0.367,-0.392,-0.4,-0.431,-0.481,-0.485,-0.493,-0.528,-0.562,-0.568,-0.593,-0.609,-0.621,-0.651,-0.673,-0.688,-0.694,-0.704,-0.737,-0.741,-0.752,-0.776,-0.801,-0.804,-0.804,-0.844,-0.843,-0.85,-0.876,-0.886,-0.899,-0.909,-0.919],"z":[-0.276,-1.464,-2.119,-2.77,-3.466,-4.146,-4.738,-5.287,-5.829,-6.301,-6.701,-7.126,-7.488,-7.847,-8.15,-8.416,-8.734,-8.984,-9.238,-9.461,-9.69,-9.925,-10.101,-10.308,-10.533,-10.675,-10.831,-11.034,-11.208,-11.338,-11.49,-11.654,-11.795,-11.909,-12.051,-12.215,-12.318,-12.42,-12.559,-12.693,-12.787,-12.904,-13.009,-13.106,-13.224,-13.331,-13.426,-13.51,-13.598,-13.713,-13.789,-13.87,-13.97,-14.071,-14.139,-14.203,-14.317,-14.379,-14.45,-14.545,-14.615,-14.692,-14.763,-14.83],"g":[0.032,0.09,0.122,0.146,0.166,0.091,0.085,0.037,0.03,0.03,-0.027,-0.037,-0.122,-0.195,-0.124,-0.234,-0.215,-0.316,-0.277,-0.348,-0.333,-0.406,-0.439,-0.426,-0.48,-0.431,-0.448,-0.569,-0.57,-0.541,-0.566,-0.617,-0.637,-0.609,-0.615,-0.591,-0.641,-0.613,-0.711,-0.74,-0.628,-0.687,-0.734,-0.695,-0.795,-0.743,-0.7,-0.723,-0.736,-0.858,-0.806,-0.766,-0.743,-0.83,-0.791,-0.873,-0.827,-0.824,-0.837,-0.78,-0.829,-0.821,-0.88,-0.842,-0.895]},"rm1024|0|8":{"r":[0.002,0.109,0.298,0.481,0.666,0.945,1.246,1.383,1.527,1.614,1.665,1.698,1.721,1.728,1.749,1.76,1.761,1.771,1.772,1.773,1.775,1.779,1.776,1.78,1.782,1.784,1.781,1.785,1.782,1.778,1.781,1.786,1.783,1.779,1.781,1.785,1.788,1.788,1.789,1.784,1.789,1.788,1.787,1.791,1.788,1.789,1.791,1.791,1.789,1.78,1.79,1.791,1.79,1.792,1.791,1.792,1.792,1.79,1.792,1.791],"g":[0.03,0.066,0.12,0.205,0.273,0.319,0.402,0.4,0.355,0.238,0.155,-0.081,-0.216,-0.444,-0.577,-0.72,-0.879,-0.984,-1.101,-1.123,-1.187,-1.267,-1.285,-1.315,-1.417,-1.474,-1.524,-1.626,-1.623,-1.669,-1.695,-1.696,-1.732,-1.73,-1.755,-1.727,-1.732,-1.733,-1.728,-1.759,-1.736,-1.731,-1.73,-1.716,-1.727,-1.727,-1.722,-1.7,-1.732,-1.732,-1.738,-1.742,-1.748,-1.785,-1.781,-1.791,-1.787,-1.784,-1.78,-1.787]},"rm1024|0.02|8":{"r":[0.002,0.109,0.285,0.455,0.715,0.906,1.199,1.365,1.448,1.525,1.609,1.63,1.639,1.637,1.649,1.645,1.668,1.664,1.676,1.677,1.67,1.674,1.669,1.662,1.676,1.652,1.668,1.673,1.683,1.663,1.669,1.676,1.68,1.671,1.656,1.678,1.675,1.683,1.673,1.656,1.688,1.693,1.68,1.687,1.677,1.687,1.689,1.692,1.658,1.7,1.688,1.671,1.677,1.674,1.68,1.698,1.702,1.693,1.699,1.67],"g":[0.03,0.066,0.127,0.202,0.248,0.354,0.376,0.452,0.419,0.39,0.417,0.388,0.387,0.421,0.387,0.365,0.357,0.385,0.352,0.39,0.401,0.432,0.436,0.478,0.437,0.44,0.496,0.484,0.487,0.54,0.48,0.484,0.47,0.523,0.502,0.525,0.527,0.508,0.556,0.564,0.555,0.562,0.554,0.586,0.552,0.602,0.59,0.595,0.607,0.565,0.562,0.585,0.624,0.613,0.563,0.602,0.603,0.595,0.63,0.595]},"rm1024|0.05|8":{"r":[0.002,0.109,0.281,0.482,0.694,0.917,1.156,1.363,1.437,1.486,1.543,1.55,1.546,1.538,1.586,1.566,1.539,1.559,1.59,1.579,1.574,1.611,1.594,1.585,1.612,1.601,1.609,1.601,1.606,1.609,1.577,1.578,1.607,1.641,1.615,1.597,1.586,1.634,1.621,1.612,1.615,1.628,1.613,1.616,1.614,1.618,1.63,1.625,1.638,1.61,1.62,1.613,1.619,1.634,1.64,1.629,1.64,1.625,1.629,1.622],"g":[0.03,0.066,0.123,0.21,0.272,0.317,0.388,0.461,0.448,0.429,0.454,0.458,0.455,0.483,0.503,0.484,0.521,0.505,0.518,0.548,0.541,0.513,0.568,0.596,0.574,0.541,0.623,0.569,0.578,0.581,0.591,0.529,0.574,0.616,0.6,0.609,0.623,0.588,0.619,0.627,0.609,0.649,0.637,0.698,0.655,0.637,0.62,0.676,0.659,0.642,0.638,0.684,0.661,0.678,0.656,0.683,0.663,0.668,0.689,0.675]},"rm1024|0.1|8":{"r":[0.002,0.109,0.291,0.479,0.694,0.965,1.149,1.293,1.338,1.383,1.39,1.453,1.481,1.467,1.485,1.475,1.504,1.472,1.506,1.485,1.518,1.488,1.524,1.522,1.532,1.504,1.52,1.526,1.496,1.515,1.508,1.557,1.506,1.52,1.52,1.521,1.543,1.55,1.514,1.537,1.507,1.543,1.529,1.537,1.556,1.527,1.55,1.573,1.587,1.559,1.572,1.574,1.566,1.556,1.562,1.547,1.523,1.55,1.532,1.549],"g":[0.03,0.066,0.131,0.227,0.258,0.38,0.42,0.453,0.437,0.492,0.496,0.465,0.489,0.546,0.51,0.56,0.568,0.602,0.587,0.591,0.579,0.599,0.59,0.607,0.595,0.601,0.609,0.602,0.613,0.577,0.603,0.617,0.616,0.629,0.596,0.612,0.631,0.648,0.608,0.62,0.607,0.659,0.595,0.634,0.638,0.614,0.659,0.656,0.656,0.659,0.658,0.674,0.696,0.696,0.673,0.678,0.645,0.672,0.677,0.677]},"rm1024|0.2|8":{"r":[0.002,0.109,0.293,0.455,0.617,0.819,0.997,1.14,1.226,1.247,1.265,1.329,1.321,1.273,1.303,1.318,1.341,1.333,1.344,1.368,1.367,1.364,1.333,1.334,1.331,1.33,1.355,1.356,1.412,1.392,1.413,1.352,1.388,1.377,1.396,1.396,1.365,1.363,1.382,1.384,1.408,1.431,1.41,1.452,1.422,1.381,1.41,1.391,1.433,1.417,1.443,1.43,1.427,1.401,1.413,1.431,1.41,1.466,1.442,1.425],"g":[0.03,0.066,0.118,0.167,0.232,0.288,0.358,0.409,0.425,0.491,0.5,0.485,0.468,0.458,0.502,0.513,0.521,0.542,0.541,0.525,0.546,0.535,0.541,0.544,0.554,0.52,0.537,0.513,0.552,0.547,0.573,0.54,0.573,0.572,0.547,0.559,0.548,0.539,0.547,0.575,0.574,0.591,0.568,0.591,0.57,0.58,0.58,0.564,0.641,0.594,0.607,0.58,0.613,0.585,0.571,0.585,0.567,0.577,0.608,0.616]},"rm1024|0.1|2":{"r":[-0.051,0.052,0.171,0.238,0.428,0.518,0.63,0.787,0.991,1.016,1.139,1.205,1.195,1.304,1.353,1.367,1.382,1.36,1.386,1.374,1.42,1.434,1.422,1.458,1.46,1.469,1.464,1.44,1.443,1.454,1.438,1.439,1.454,1.442,1.476,1.426,1.454,1.448,1.423,1.487,1.457,1.455,1.458,1.508,1.515,1.482,1.525,1.494,1.5,1.515,1.493,1.51,1.504,1.491,1.475,1.483,1.494,1.513,1.512,1.461],"g":[0.02,0.048,0.093,0.107,0.173,0.178,0.22,0.27,0.388,0.32,0.369,0.43,0.391,0.445,0.462,0.466,0.482,0.459,0.485,0.512,0.502,0.473,0.525,0.535,0.536,0.558,0.548,0.537,0.53,0.538,0.529,0.525,0.545,0.509,0.579,0.564,0.555,0.545,0.582,0.57,0.551,0.565,0.539,0.568,0.592,0.577,0.594,0.543,0.595,0.573,0.555,0.577,0.594,0.617,0.601,0.581,0.601,0.593,0.61,0.593]},"rm1024|0.1|4":{"r":[-0.022,0.104,0.203,0.391,0.584,0.781,0.989,1.118,1.24,1.316,1.372,1.408,1.448,1.465,1.408,1.458,1.483,1.413,1.437,1.405,1.477,1.458,1.485,1.517,1.434,1.487,1.499,1.445,1.516,1.475,1.504,1.517,1.488,1.488,1.52,1.504,1.485,1.497,1.484,1.445,1.478,1.514,1.514,1.552,1.544,1.497,1.516,1.51,1.496,1.538,1.541,1.529,1.518,1.531,1.559,1.513,1.514,1.513,1.576,1.508],"g":[0.019,0.048,0.065,0.151,0.215,0.285,0.343,0.397,0.429,0.451,0.445,0.493,0.484,0.522,0.527,0.541,0.536,0.531,0.538,0.543,0.568,0.519,0.57,0.612,0.606,0.552,0.616,0.553,0.589,0.599,0.579,0.598,0.623,0.608,0.591,0.623,0.6,0.606,0.616,0.603,0.617,0.609,0.627,0.62,0.615,0.63,0.608,0.6,0.571,0.645,0.622,0.657,0.624,0.64,0.652,0.657,0.623,0.594,0.639,0.631]},"rm1024|0.1|16":{"r":[0.045,0.065,0.194,0.539,0.747,0.926,1.108,1.302,1.337,1.475,1.472,1.482,1.497,1.522,1.474,1.545,1.534,1.482,1.524,1.518,1.53,1.534,1.575,1.528,1.511,1.543,1.538,1.536,1.567,1.544,1.531,1.595,1.555,1.573,1.556,1.517,1.544,1.542,1.569,1.572,1.563,1.533,1.538,1.551,1.555,1.582,1.569,1.586,1.568,1.585,1.583,1.552,1.563,1.581,1.557,1.565,1.565,1.573,1.563,1.581],"g":[0.045,0.05,0.102,0.173,0.265,0.32,0.38,0.413,0.485,0.487,0.52,0.477,0.53,0.521,0.533,0.521,0.567,0.587,0.575,0.57,0.589,0.575,0.58,0.598,0.554,0.588,0.605,0.616,0.584,0.632,0.645,0.676,0.663,0.638,0.649,0.573,0.641,0.567,0.615,0.604,0.63,0.599,0.591,0.642,0.652,0.647,0.649,0.67,0.667,0.636,0.649,0.647,0.658,0.677,0.657,0.66,0.666,0.648,0.684,0.649]},"rule|0|8":{"r":[0.03,0.066,0.109,0.176,0.26,0.334,0.406,0.499,0.502,0.523,0.601,0.616,0.601,0.649,0.673,0.686,0.686,0.707,0.753,0.75,0.729,0.734,0.78,0.772,0.802,0.762,0.805,0.802,0.788,0.799,0.818,0.842,0.859,0.861,0.879,0.857,0.88,0.85,0.868,0.896,0.915,0.908,0.895,0.922,0.922,0.93,0.92,0.92,0.928,0.944,0.927,0.945,0.93,0.937,0.946,0.943,0.941,0.95,0.945,0.962],"g":[0.03,0.066,0.109,0.176,0.26,0.334,0.406,0.499,0.502,0.523,0.601,0.616,0.601,0.649,0.673,0.686,0.686,0.707,0.753,0.75,0.729,0.734,0.78,0.772,0.802,0.762,0.805,0.802,0.788,0.799,0.818,0.842,0.859,0.861,0.879,0.857,0.88,0.85,0.868,0.896,0.915,0.908,0.895,0.922,0.922,0.93,0.92,0.92,0.928,0.944,0.927,0.945,0.93,0.937,0.946,0.943,0.941,0.95,0.945,0.962]},"rule|0.02|8":{"r":[0.03,0.066,0.104,0.149,0.255,0.336,0.383,0.462,0.479,0.57,0.603,0.598,0.592,0.641,0.656,0.673,0.657,0.693,0.671,0.689,0.718,0.738,0.72,0.739,0.753,0.751,0.776,0.741,0.762,0.774,0.764,0.781,0.747,0.78,0.772,0.787,0.808,0.811,0.798,0.82,0.837,0.849,0.862,0.81,0.795,0.81,0.797,0.84,0.825,0.839,0.826,0.836,0.862,0.859,0.829,0.839,0.835,0.831,0.832,0.848],"g":[0.03,0.066,0.104,0.149,0.255,0.336,0.383,0.462,0.479,0.57,0.603,0.598,0.592,0.641,0.656,0.673,0.657,0.693,0.671,0.689,0.718,0.738,0.72,0.739,0.753,0.751,0.776,0.741,0.762,0.774,0.764,0.781,0.747,0.78,0.772,0.787,0.808,0.811,0.798,0.82,0.837,0.849,0.862,0.81,0.795,0.81,0.797,0.84,0.825,0.839,0.826,0.836,0.862,0.859,0.829,0.839,0.835,0.831,0.832,0.848]},"rule|0.05|8":{"r":[0.03,0.066,0.095,0.145,0.227,0.295,0.317,0.373,0.449,0.513,0.554,0.555,0.588,0.598,0.63,0.661,0.673,0.659,0.653,0.651,0.67,0.686,0.705,0.713,0.709,0.709,0.737,0.709,0.737,0.743,0.758,0.779,0.72,0.75,0.774,0.753,0.775,0.785,0.748,0.772,0.791,0.777,0.801,0.798,0.798,0.783,0.764,0.771,0.802,0.827,0.774,0.809,0.808,0.82,0.816,0.798,0.802,0.834,0.82,0.843],"g":[0.03,0.066,0.095,0.145,0.227,0.295,0.317,0.373,0.449,0.513,0.554,0.555,0.588,0.598,0.63,0.661,0.673,0.659,0.653,0.651,0.67,0.686,0.705,0.713,0.709,0.709,0.737,0.709,0.737,0.743,0.758,0.779,0.72,0.75,0.774,0.753,0.775,0.785,0.748,0.772,0.791,0.777,0.801,0.798,0.798,0.783,0.764,0.771,0.802,0.827,0.774,0.809,0.808,0.82,0.816,0.798,0.802,0.834,0.82,0.843]},"rule|0.1|8":{"r":[0.03,0.066,0.084,0.189,0.257,0.292,0.372,0.389,0.444,0.505,0.518,0.539,0.539,0.518,0.59,0.618,0.609,0.585,0.615,0.605,0.624,0.641,0.654,0.641,0.643,0.668,0.687,0.673,0.67,0.677,0.685,0.718,0.698,0.709,0.712,0.727,0.683,0.738,0.737,0.732,0.728,0.718,0.734,0.719,0.751,0.747,0.766,0.747,0.718,0.752,0.73,0.739,0.772,0.753,0.773,0.756,0.73,0.784,0.764,0.784],"g":[0.03,0.066,0.084,0.189,0.257,0.292,0.372,0.389,0.444,0.505,0.518,0.539,0.539,0.518,0.59,0.618,0.609,0.585,0.615,0.605,0.624,0.641,0.654,0.641,0.643,0.668,0.687,0.673,0.67,0.677,0.685,0.718,0.698,0.709,0.712,0.727,0.683,0.738,0.737,0.732,0.728,0.718,0.734,0.719,0.751,0.747,0.766,0.747,0.718,0.752,0.73,0.739,0.772,0.753,0.773,0.756,0.73,0.784,0.764,0.784]},"rule|0.2|8":{"r":[0.03,0.066,0.11,0.159,0.235,0.25,0.316,0.347,0.364,0.395,0.39,0.443,0.438,0.421,0.454,0.423,0.451,0.478,0.495,0.447,0.45,0.473,0.489,0.528,0.558,0.544,0.467,0.523,0.545,0.513,0.483,0.532,0.554,0.552,0.562,0.521,0.545,0.521,0.545,0.561,0.555,0.589,0.549,0.583,0.566,0.554,0.552,0.553,0.533,0.573,0.567,0.597,0.573,0.567,0.562,0.6,0.577,0.555,0.563,0.601],"g":[0.03,0.066,0.11,0.159,0.235,0.25,0.316,0.347,0.364,0.395,0.39,0.443,0.438,0.421,0.454,0.423,0.451,0.478,0.495,0.447,0.45,0.473,0.489,0.528,0.558,0.544,0.467,0.523,0.545,0.513,0.483,0.532,0.554,0.552,0.562,0.521,0.545,0.521,0.545,0.561,0.555,0.589,0.549,0.583,0.566,0.554,0.552,0.553,0.533,0.573,0.567,0.597,0.573,0.567,0.562,0.6,0.577,0.555,0.563,0.601]},"rule|0|2":{"r":[0.02,0.052,0.096,0.091,0.149,0.278,0.326,0.398,0.446,0.452,0.499,0.556,0.53,0.581,0.552,0.627,0.609,0.625,0.657,0.67,0.674,0.684,0.691,0.702,0.726,0.744,0.736,0.718,0.727,0.793,0.777,0.789,0.782,0.766,0.853,0.816,0.813,0.836,0.825,0.848,0.825,0.851,0.853,0.865,0.877,0.872,0.895,0.881,0.912,0.877,0.858,0.895,0.879,0.859,0.918,0.899,0.884,0.926,0.913,0.934],"g":[0.02,0.052,0.096,0.091,0.149,0.278,0.326,0.398,0.446,0.452,0.499,0.556,0.53,0.581,0.552,0.627,0.609,0.625,0.657,0.67,0.674,0.684,0.691,0.702,0.726,0.744,0.736,0.718,0.727,0.793,0.777,0.789,0.782,0.766,0.853,0.816,0.813,0.836,0.825,0.848,0.825,0.851,0.853,0.865,0.877,0.872,0.895,0.881,0.912,0.877,0.858,0.895,0.879,0.859,0.918,0.899,0.884,0.926,0.913,0.934]},"rule|0|4":{"r":[0.019,0.067,0.1,0.166,0.261,0.322,0.373,0.482,0.53,0.512,0.543,0.63,0.595,0.647,0.691,0.643,0.702,0.693,0.717,0.72,0.735,0.751,0.751,0.763,0.785,0.784,0.791,0.772,0.825,0.817,0.848,0.828,0.833,0.856,0.855,0.863,0.877,0.876,0.858,0.897,0.898,0.912,0.877,0.921,0.918,0.916,0.944,0.905,0.93,0.946,0.941,0.944,0.934,0.941,0.948,0.95,0.947,0.96,0.959,0.948],"g":[0.019,0.067,0.1,0.166,0.261,0.322,0.373,0.482,0.53,0.512,0.543,0.63,0.595,0.647,0.691,0.643,0.702,0.693,0.717,0.72,0.735,0.751,0.751,0.763,0.785,0.784,0.791,0.772,0.825,0.817,0.848,0.828,0.833,0.856,0.855,0.863,0.877,0.876,0.858,0.897,0.898,0.912,0.877,0.921,0.918,0.916,0.944,0.905,0.93,0.946,0.941,0.944,0.934,0.941,0.948,0.95,0.947,0.96,0.959,0.948]},"rule|0|16":{"r":[0.045,0.062,0.08,0.182,0.248,0.337,0.412,0.466,0.502,0.551,0.612,0.612,0.634,0.627,0.678,0.673,0.698,0.675,0.726,0.727,0.722,0.771,0.755,0.748,0.784,0.754,0.794,0.787,0.778,0.816,0.828,0.827,0.819,0.794,0.836,0.854,0.875,0.88,0.852,0.877,0.89,0.896,0.888,0.907,0.89,0.907,0.91,0.881,0.925,0.92,0.937,0.903,0.939,0.912,0.917,0.934,0.93,0.925,0.949,0.961],"g":[0.045,0.062,0.08,0.182,0.248,0.337,0.412,0.466,0.502,0.551,0.612,0.612,0.634,0.627,0.678,0.673,0.698,0.675,0.726,0.727,0.722,0.771,0.755,0.748,0.784,0.754,0.794,0.787,0.778,0.816,0.828,0.827,0.819,0.794,0.836,0.854,0.875,0.88,0.852,0.877,0.89,0.896,0.888,0.907,0.89,0.907,0.91,0.881,0.925,0.92,0.937,0.903,0.939,0.912,0.917,0.934,0.93,0.925,0.949,0.961]},"ppo":[0.052,0.076,0.127,0.182,0.307,0.363,0.407,0.442,0.473,0.498,0.473,0.52,0.523,0.564,0.57,0.566,0.537,0.588,0.584,0.609,0.604,0.621,0.613,0.661,0.631,0.635,0.627,0.616,0.663,0.622,0.664,0.635,0.616,0.607,0.63,0.659,0.633,0.639,0.67,0.665,0.698,0.658,0.691,0.653,0.67,0.673,0.659,0.677,0.71,0.675,0.668,0.669,0.663,0.676,0.666,0.713,0.681,0.709,0.694,0.689]},SUM={"dpo":{"1024|0.05":[-0.07,-1.01],"1024|0.1":[0.33,-0.66],"1024|0.2":[0.45,-0.18],"1024|0.5":[0.33,0.32],"256|0.05":[-0.9,-1.91],"256|0.1":[-0.95,-1.89],"256|0.2":[-0.89,-1.62],"256|0.5":[-0.19,-0.77]},"K":{"8":0.7,"2":0.59,"4":0.66,"16":0.69},"g":{"rm1024|0":-1.78,"rm1024|0.02":0.6,"rm1024|0.05":0.68,"rm1024|0.1":0.7,"rm1024|0.2":0.61,"rule|0":0.94,"rule|0.02":0.85,"rule|0.05":0.83,"rule|0.1":0.75,"rule|0.2":0.59},"tab":[["只微调",0.03,14,7,1],["PPO",0.71,91.67500000000001,16.7,4],["DPO",0.45,68.45,12.025,2],["GRPO",0.7,89.2,15.825,3],["GRPO，按规矩",0.94,99.175,2.6500000000000004,1]]};   // 事先用参考实现跑好的平均，每种设置 20 次
+const preKey=()=>RUN.kind==='dpo'?`d${RUN.p.n}|${RUN.p.beta}`:`${RUN.p.rm||'rule'}|${RUN.p.beta}|${RUN.p.K}`;
+
+/* ---------- 步骤 ---------- */
+let cur=0,S=null,timers=[],playing=false,quiet=false,training=false,runTo=Infinity,JOB=null;   // JOB：正在算的活
+let DI=0;const DSN=[0,16,32,64,128],DNM=['sft','dp16','dp32','dp64','dp128'];   // 第 1 步：DPO 学到这几步时的策略
+let PI=0,OWN=null;             // 第 1 步：第几对；你自己写的一句
+let GN=0,BY='rm1024';          // 第 4 步：第几组八句，谁来打分
+let FN=0,FU=null;              // 第 7 步：第几次抽，哪个上句
+let MINE=null;                 // 你出的上句和模型接的下句
+const P={},E={},LK={};
+const DUO=['duo','duoz','dbar','sa','sb','lnD'],GRP=['grp','grpx','gz','gzx','gr','grx','gm','ga','lnG'],LINE=['path','zi','bar'],DW=['bw','bz','bg'],GW=['br','bg'];
+const GROUPS=[...DUO,...GRP,...LINE,'bw','bz','br','bg','fin'];
+const tail=(k,n)=>{const l=RUN.hist.slice(-n);return l.length?mean(l.map(h=>h[k])):0},lastG=()=>{const l=RUN.look.slice(-3);return l.length?mean(l.map(h=>h.g)):0};
+const fRun=()=>[`\\text{第 }${live(RUN.n,0)}\\text{ 轮：}${64/RUN.p.K}\\text{ 个上句，各写 }${RUN.p.K}\\text{ 句}`,...(RUN.n?[RUN.p.rm?`\\text{奖励模型给 }${live(tail('r',5),2)}\\text{，标注员 }${live(tail('g',5),2)}`:`\\text{按规矩打分，平均 }${live(tail('g',5),2)}`,`\\text{离原来的模型：KL} = ${live(tail('kl',5),1)}`]:[])];
+const fDpo=()=>[`L = -\\log\\sigma(\\hat r_{\\text{挑中}} - \\hat r_{\\text{没挑中}})${RUN.n?` = ${live(tail('loss',8),2)}`:''}`,...(RUN.n?[`\\log\\dfrac{\\pi}{\\pi_{\\text{SFT}}}\\text{：挑中 }${live(tail('w',8),1)}\\text{，没挑中 }${live(tail('z',8),1)}`]:[])];
+const STEPS=[
+{t:'全程总览',all:1,on:[...DUO,...GRP],fo:['duo','grp'],code:[],kind:'dpo',
+ d:'第12层的 RLHF 要同时养四个模型：策略、原来的模型、奖励模型、Critic。这一层看两种更省事的做法，各拿掉一个。上面是 DPO：不学奖励模型，拿“两句挑一句”的标注直接去改策略。下面是 GRPO：不要 Critic，同一个上句写八句，互相比出高低。小模型、标注员、考题都和第12层一样，最后放在一张表里比。',
+ f:()=>['\\text{DPO：}\\hat r = \\beta\\log\\dfrac{\\pi}{\\pi_{\\text{SFT}}}','L = -\\log\\sigma(\\hat r_{\\text{挑中}} - \\hat r_{\\text{没挑中}})','\\text{GRPO：}\\ A_i = \\dfrac{Q_i - \\text{组平均}}{\\text{组标准差}}'],
+ fw:'到这里，从五台老虎机到大模型的主线就走完了。汇总层把两条线摆在一起，看每一步修的是上一步的什么毛病。'},
+{t:'DPO：打分的就藏在策略里',on:DUO,fo:['duo'],code:['hid'],kind:'dpo',s1:1,
+ d:'第12层学奖励模型，是为了有人打分，好让 PPO 照着改。DPO 说不用另学一个：看策略比原来的模型更想写哪一句，更想写的，就当它给的分高。石板上的柱子是每个字的 log 比值，蓝的是更想写，橙的是更不想写；加起来乘上 β，就是藏着的分。再套第12层学奖励模型的那个损失，让挑中的那句分更高。拖动滑块，看这一对怎么分开。也可以自己写一句，看它藏着给多少分。',
+ f:()=>{const x=duoNow();return ['\\hat r(\\text{下句}) = \\beta \\sum_t \\log\\dfrac{\\pi(a_t|s_t)}{\\pi_{\\text{SFT}}(a_t|s_t)}',`\\hat r_A = 0.2 \\times ${par2(x.wa,1)} = ${live(x.ra,2)},\\ \\hat r_B = ${live(x.rb,2)}`,`P(A\\text{ 更好}) = \\sigma(${tx(x.ra-x.rb,2)}) = ${live(1/(1+Math.exp(x.rb-x.ra)),2)}`]},
+ fw:'为什么可以这么算：“拿高分，但离原来的模型远了要扣 β·KL”，这个目标的最优策略写得出来，就是原来的概率乘上 e 的（分 ÷ β）次方。倒过来解，分就是 β 乘 log 比值，再加一个只跟上句有关的数；两句一减，那个数就没了。'},
+{t:'学 4 遍：一句都不用自己写',on:[...LINE,...DW],fo:['path','bw','bg'],code:['two','loss'],kind:'dpo',s2:1,uw:1,run:128,inset:1,
+ d:'1,024 对标注，每步 32 对，学 4 遍，一共 128 步。损失一路往下走，标注员给的分从 0 升到 0.45，写到夜景的从 14% 升到 68%。整个过程它没有为了学而写过一句诗；右上最大那面墙的 64 句，是我们隔一会儿让它写来看看的，不拿去学。下面两条线都在 0 以下，这不奇怪：标注的句子本来就是原来的模型写的，策略只要变了，平均起来总会更不想写它们。要紧的是没挑中的掉得更多。',f:fDpo,
+ fw:'省事是真省事：两个模型，一个冻住一个在改，写法和有监督微调差不多。开源的大模型很多都用过它。'},
+{t:'再学 12 遍：两句一起往下掉',on:[...LINE,...DW],fo:['path','bw','bg'],code:['loss'],kind:'dpo',s2:1,s3:1,uw:1,run:512,inset:1,
+ d:'接着学到 512 步。损失只剩 0.07，教材里的每一对都分清楚了，可标注员给的分掉头往下，平均跌到 −0.18，比没学的时候还差。看下面两条线：没挑中的掉到 −22，挑中的也跟着掉到 −7。损失只管两句的差，一起掉它不在乎。掉下去的概率总得有个去处，去了标注里从来没出现过的句子：正好五个字的只剩 73%，重复的字也多了。它从来不看自己写的东西，跑偏了也不知道。',f:fDpo,
+ fw:'PPO 和 GRPO 每一轮都自己写、写完就打分，跑偏了马上知道。DPO 只看现成的标注，这一点和支线里的离线强化学习是同一个难处。'},
+{t:'GRPO：八句互相比，不要 Critic',on:GRP,fo:['grp'],code:['grp','adv'],kind:'grpo',s4:1,
+ d:'Critic 是用来估“写到这里大概能拿多少分”的，有了它才知道一句算好还是算差。GRPO 换了个直接的办法：同一个上句写八句，都打上分，八句的平均就是“大概能拿多少”。比平均高的，这一句的每个字都多写一点；比平均低的，都少写一点。再除以这一组的标准差，八句分差大差小，推的劲儿都差不多。台阶上是原来的模型写的八句，点「再写八句」换一组，也可以换成直接按标注员的规矩打分。',
+ f:()=>{const x=GR(),b=x.a.indexOf(Math.max(...x.a));return ['A_i = \\dfrac{Q_i - \\text{平均}}{\\text{标准差}},\\quad Q_i = r_i - \\beta\\,\\text{KL}_i',`\\text{八句的平均 }${live(x.m,2)}\\text{，标准差 }${live(x.s,2)}`,x.s?`\\text{第 }${b+1}\\text{ 句：}A = \\dfrac{${tx(x.Q[b],2)} - ${par2(x.m)}}{${tx(x.s,2)}} = ${live(x.a[b],2)}`:'\\text{八句一样分：}A\\text{ 全是 }0\\text{，这一组学不到东西}']},
+ fw:'PPO 的优势一个字一个样，GRPO 一句里每个字都一样。粗一点，但少养一个和策略一样大的 Critic。'},
+{t:'跑 60 轮：和 PPO 一样好吗',on:[...LINE,...GW],fo:['path','br','bg'],code:['wr','adv','clip'],kind:'grpo',s5:1,uw:1,run:60,inset:1,cfg:{},
+ d:'每轮挑 8 个上句，各写 8 句，还是 64 句。奖励模型、β、裁剪、反复学 4 遍，全和第12层的 PPO 一样，只把 Critic 换成了“和同一组的比”。60 轮以后标注员给 0.70，PPO 是 0.71；写到夜景的 89%，PPO 是 92%；有重复字的 16%，PPO 是 17%。左上角的绿线和虚线几乎叠在一起。在这道题上，Critic 省掉也不亏，每一轮少养一个模型，算得也快些。右上的方块墙，一行八格是同一个上句。',f:fRun,
+ fw:'换了算优势的办法，奖励模型还是那一个，它的漏洞也还在：把 β 调成 0，照样会写出满篇的月亮。下一步换掉它。'},
+{t:'规矩算得出来，就不要奖励模型',on:[...LINE,...GW],fo:['path','br','bg'],code:['rew'],kind:'grpo',s6:1,uw:1,run:60,inset:1,cfg:{rm:null,beta:0},
+ d:'标注员的规矩写得出来，那就直接拿它打分，奖励模型也省了；β 设成 0，连原来的模型都用不着。60 轮以后平均 0.94，满分是 1，有重复字的只有 3%，比原来的模型还少。左上角的虚线同样不扣 KL，照奖励模型改，早就跌到底了。规矩没有漏洞，也就没得钻。不过它只学规矩里写了的：十句里有七句带“月”，换个上句，接的还是那一类。规矩没说要像诗，它就不管。这也不全是 GRPO 的功劳，PPO 照规矩改也是 0.94（试了 5 次）。',f:fRun,
+ fw:'DeepSeek-R1 就是这个路子：数学题对答案，程序跑测试，对就是对。没有标准答案的事，比如诗写得好不好，还是得靠人挑、靠奖励模型。'},
+{t:'放在一起比',on:['grp','gz','gr','fin'],fo:['fin'],code:['wr'],kind:'grpo',s7:1,
+ d:'同一个上句，五个模型各接一句。下面的表是考 200 个上句、跑 20 次的平均，最后一列是训练时手里要留几个模型。PPO、DPO、GRPO 用的是同一份 1,024 对标注。DPO 最省事，不过在这道题上不如另外两个，学过头还会变坏；GRPO 和 PPO 打平，少养一个模型；奖励能用规矩算的话，按规矩最好。你也可以出个上句，让五个一起接。',
+ f:()=>['\\text{PPO：策略、SFT、奖励模型、Critic}','\\text{DPO：策略、SFT}','\\text{GRPO：策略、SFT、奖励模型}'],
+ fw:'主线到此走完。汇总层会把前面十四层画成一张地图：每一步修了上一步的什么毛病，自己的问题该选哪个。'}
+];
+const onAt=(g,i)=>STEPS[i].on.includes(g);
+const st=()=>STEPS[cur],isRun=()=>!!st().run;
+const par2=(v,d=2)=>v<0?`(${tx(v,d)})`:tx(v,d);
+
+/* ---------- 每一步要画的数据 ---------- */
+const PICKS=[4,52,78,16,66,11,24,3,19,38,55,28],pairI=()=>PICKS[PI%PICKS.length];   // 教材里的几对，A 是标注员挑中的
+const lrs=(p,u,a)=>{const x=logps(p,u,a),y=logps(refW(),u,a);return x.map((v,k)=>v-y[k])};   // 每个字：比原来的模型更想写多少
+let _dk='',_dv=null;function duoNow(){
+  const k=[DI,pairI(),OWN&&OWN.join()].join('|');if(k===_dk)return _dv;const x=PAIRS[pairI()],u=UPS[x.u],a=OWN||x.a,b=x.b,p=model(DNM[DI]),la=lrs(p,u,a),lb=lrs(p,u,b);
+  _dk=k;return _dv={u,a,b,la,lb,wa:sum(la),wb:sum(lb),ra:.2*sum(la),rb:.2*sum(lb),ga:gold(a),gb:gold(b)}}
+const GSEED=[35,5];   // 第 4 步的第一组
+let _gk='',_gv=null;function GR(){   // 同一个上句，原来的模型写八句
+  const k=GN+BY;if(_gk===k)return _gv;const sd=GN?500+GN:GSEED[1],u=UPS[DATA.test[GN?(GN*37+11)%200:GSEED[0]]],r=NV.rng(sd),A=[...Array(8)].map(()=>writeOne(model('sft'),u,r).a),Q=A.map(a=>judge(BY==='rule'?null:BY,u,a)),m=mean(Q),s=Math.sqrt(mean(Q.map(v=>(v-m)**2)));
+  _gk=k;return _gv={u,A,Q,m,s,a:groupA(Q,8)}}
+const FIN=[['sft','只微调'],['pi60','PPO'],['dp128','DPO'],['gr60','GRPO'],['gk60','GRPO，按规矩']];
+let _fk='',_fv=null;function FL(){   // 第 7 步：五个模型接同一个上句
+  const u=FU||UPS[DATA.test[45]],k=u.join()+FN;if(_fk===k)return _fv;_fk=k;return _fv={u,A:FIN.map(([m],i)=>writeOne(model(m),u,NV.rng(60+FN*10+i)).a)}}
+const LINES=[3,8,15,21,30].map(i=>DATA.test[i]);   // 固定拿来看的几个上句，和第12层一样
+function lineSet(p,seed){const r=NV.rng(seed);return LINES.map(i=>writeOne(p,UPS[i],r).a)}
+let NOWL=null,SFTL=null;const nowLines=()=>NOWL||(NOWL=lineSet(RUN.n?RUN.pi:model('sft'),9)),sftLines=()=>SFTL||(SFTL=lineSet(model('sft'),9));
+const mark=a=>{const t=[...dec(a)],seen={};return t.map(c=>{const r=seen[c];seen[c]=1;return r?`<i class="r">${c}</i>`:NIGHT.includes(c)?`<i class="n">${c}</i>`:c}).join('')};   // 夜景的字蓝色，重复的字橙色
+
+let RT=null,HOLD=false;   // HOLD：播放讲解时先停在这一步，跑完再往下翻
+function* oneStep(){   // DPO：一步 32 对，每 8 步写 64 句看看；GRPO：一轮
+  const t=performance.now();if(RUN.kind==='dpo'){if(!RUN.look.length)yield* peek(RUN);yield* dpoStep(RUN);if(RUN.n%8===0){yield* peek(RUN);SHOW=RUN.look.length%64;if(RUN.n%16===0)NOWL=null}}else{yield* grpoRound(RUN);SHOW=RUN.n%64;NOWL=null}
+  RT=(performance.now()-t)/1000}
+function* runJob(){while(RUN.n<runTo&&training){yield* oneStep();if(S&&isRun()&&(RUN.kind==='grpo'||RUN.n%4===0))refresh();yield}training=false;NOWL=null;after();if(HOLD){HOLD=false;setTimeout(()=>{if(isRun()&&!training)ctl.setPlay(true)},1500)}}
+function* oneJob(){const n=RUN.kind==='dpo'?8:1;for(let i=0;i<n;i++)yield* oneStep();NOWL=null;after()}
+/* ---------- 代码面板：DPO 和 GRPO 各一份 ---------- */
+function codeLines(){
+  const run=isRun();
+  if(st().kind==='dpo'){const n=run?RUN.p.n:1024,b=run?RUN.p.beta:.2,h=run&&RUN.n?RUN.hist[RUN.n-1]:null,x=cur===1?duoNow():null;return [
+    ['from layer13_torch import *','# 小模型、写句子、标注对'],
+    ["pi, ref = Net('sft'), Net('sft')",'# 两个模型：一个在改，一个冻住',0,'two'],
+    [`opt, beta = torch.optim.Adam(pi.parameters(), lr=1e-3), ${b}`],
+    [`for epoch in range(${Math.round((cur===3?512:128)*32/n)}):`,`# ${n===1024?'1,024':n} 对标注，反复学`],
+    [`    for i in torch.randperm(${n}).split(32):`,run?`# → 学了 ${RUN.n} 步`:'',run],
+    ['        w, z = good[i], bad[i]','# 挑中的、没挑中的：上句 + 下句'],
+    ['        with torch.no_grad(): fw, fz = logs(ref, w), logs(ref, z)'],
+    ['        rw = beta * (logs(pi, w) - fw)',x?`# 藏着的分：${fmt(x.ra,2)}`:h?`# 藏着的分，平均 ${fmt(b*h.w,2)}`:'# 藏着的分',!!(x||h),'hid'],
+    ['        rz = beta * (logs(pi, z) - fz)',x?`# ${fmt(x.rb,2)}`:h?`# 平均 ${fmt(b*h.z,2)}`:'',!!(x||h),'hid'],
+    ['        loss = F.softplus(rz - rw).mean()',h?`# −log σ(rw − rz) = ${fmt(h.loss,2)}`:'# 就是 −log σ(rw − rz)',!!h,'loss'],
+    ['        opt.zero_grad(); loss.backward(); opt.step()'],
+    ['print(show(pi, up[2400:2405]))','# 没用来学的上句，写写看']]}
+  const p=run?RUN.p:cur===4&&BY==='rule'?{...GDEF,rm:null}:GDEF,h=run&&RUN.n?RUN.hist[RUN.n-1]:null,x=cur===4?GR():null;return [
+    ['from layer13_torch import *'],
+    [p.rm?"pi, ref, rm = Net('sft'), Net('sft'), Net('rm1024')":"pi, ref = Net('sft'), Net('sft')",p.rm?'# 三个模型，没有 Critic':'# 奖励模型也不要了'],
+    [`opt, beta, eps, K = torch.optim.Adam(pi.parameters(), lr=1e-3), ${p.beta}, 0.2, ${p.K}`],
+    ['for it in range(60):',run?`# → 第 ${RUN.n} 轮`:'',run],
+    ['    U = up[torch.randint(2400, (64 // K,))].repeat_interleave(K, 0)',`# 同一个上句写 ${p.K} 句`,0,'grp'],
+    ['    X, M, old = write(pi, U)','',0,'wr'],
+    ['    with torch.no_grad():'],
+    [p.rm?'        r = (rm.score(X) - mu) / sd':'        r = rule(X)',h?`# 平均 ${fmt(h.r,2)}`:p.rm?'# 奖励模型打分':'# 按标注员的规矩打分',!!h,'rew'],
+    ['        kl = ((old - logp(ref, X)) * M).sum(1)',p.beta?'':'# β = 0，算出来也不扣'],
+    ['        Q = (r - beta * kl).view(-1, K)'],
+    ['        m, s = Q.mean(1, True), Q.std(1, unbiased=False, keepdim=True)',x?`# ${fmt(x.m,2)}，${fmt(x.s,2)}`:'# 组平均、组标准差',!!x,'adv'],
+    ['        a = ((Q - m) / (s + 1e-4)).view(-1, 1) * M','# 一句里每个字都一样',0,'adv'],
+    ['    for _ in range(4):','# 同一批反复学 4 遍'],
+    ['        q = (logp(pi, X) - old).exp()','# 概率比'],
+    ['        L = torch.min(q * a, q.clamp(1 - eps, 1 + eps) * a)',run&&RUN.last?`# 第11层的裁剪，停住 ${RUN.last.stop} 个字`:'# 第11层的裁剪',!!(run&&RUN.last),'clip'],
+    ['        loss = -(L * M).sum() / M.sum()','# 没有 Critic 那一项了'],
+    ['        opt.zero_grad(); loss.backward(); opt.step()'],
+    ['print(show(pi, up[2400:2405]))']];
+}
+
+/* ---------- 面板和读数 ---------- */
+let lastPanel=0;
+function panel(){
+  lastPanel=NV.clock();const s=st();
+  $('#cnt').textContent=cur?`第 ${cur} 步 / 共 ${STEPS.length-1} 步`:'总览';
+  $('#st').textContent=s.t;$('#sd').textContent=s.d;
+  ['s1','s2','s3','s4','s5','s6','s7','uw'].forEach(k=>$('#'+k).hidden=!s[k]);
+  if(s.s1)drawS1();if(s.s2)drawS2();if(s.s3)drawS3();if(s.s4)drawS4();if(s.s5)drawS5();if(s.s6)drawS6();if(s.s7)drawS7();if(s.uw)drawUW();
+  NV.formulas($('#sf'),s.f().filter(Boolean));
+  $('#fw').innerHTML=`<b>${cur===1?'为什么能这样':'往后看'}：</b>`;$('#fw').append(cur===1?s.fw.replace(/^为什么可以这么算：/,''):s.fw);
+  const L=codeLines();NV.code($('#code'),L,L.map((l,i)=>l[3]&&s.code.includes(l[3])?i:-1).filter(i=>i>=0),{maxCol:64});
+}
+function svgAxes(Y0,Y1,ys,Y,X0,X1,lab){return ys.map(v=>`<line x1="${X0}" x2="${X1}" y1="${Y(v)}" y2="${Y(v)}" stroke="${v?'#1E293B':'#334155'}"/><text x="${X0-5}" y="${Y(v)+4}" text-anchor="end" fill="#64748B">${lab?lab(v):String(v).replace('-','−')}</text>`).join('')}
+const press=(sel,f)=>$$(sel).forEach(e=>{const on=f(e);e.classList.toggle('on',on);e.setAttribute('aria-pressed',on)});
+const upT=i=>DATA.up[i],row=(u,a,b)=>`<li><span>${u}，</span>${b===undefined?'':`<em>${mark(b)}。</em><u>→</u>`}<strong>${mark(a)}${a.includes(STOP)?'。':'…'}</strong></li>`;
+const bars=(sv,ys,gs,sel,names,o={})=>{   // 一组一组的小柱子：gs[k] 是一组里的几个值
+  const X0=30,X1=292,Y0=112,Y1=10,lo=ys[0],hi=ys[ys.length-1],w=(X1-X0)/gs.length,Y=v=>Y0-(Math.max(lo,Math.min(hi,v))-lo)/(hi-lo)*(Y0-Y1);let h=svgAxes(Y0,Y1,ys,Y,X0,X1);
+  gs.forEach((g,k)=>{const cx=X0+w*(k+.5);if(sel===k)h+=`<rect x="${cx-w/2+3}" y="4" width="${w-6}" height="124" rx="4" fill="#00F2A9" fill-opacity=".08"/>`;g.forEach((v,j)=>{const dx=(j-(g.length-1)/2)*16;h+=`<rect x="${cx+dx-6}" y="${Math.min(Y(0),Y(v))}" width="12" height="${Math.max(1,Math.abs(Y(v)-Y(0)))}" fill="${o.col[j]}"/>`});h+=`<text x="${cx}" y="126" text-anchor="middle" fill="${sel===k?'#00F2A9':'#94A3B8'}">${names[k]}</text>`});$(sv).innerHTML=h};
+function drawS1(){
+  const x=duoNow();$('#sN').value=DI;$('#vN').textContent=DSN[DI]+' 步';press('[data-m1]',e=>(e.dataset.m1==='own')===!!OWN);$('#own').hidden=!OWN;$('#s1N').hidden=!!OWN;
+  const X0=74,X1=292,mid=196,sc=v=>mid+Math.max(-2.6,Math.min(2.2,v))*43,rows=[['A',x.a,x.ra,x.wa],['B',x.b,x.rb,x.wb]];let h=`<line x1="${mid}" x2="${mid}" y1="4" y2="86" stroke="#334155"/>`;
+  rows.forEach(([k,t,r,w],i)=>{const y=8+i*42,c=r>=0?'#38BDF8':'#F97316';h+=`<text x="2" y="${y+10}" fill="#E2E8F0" style="font-size:12px;font-weight:600">${k} ${dec(t).slice(0,6)}</text><text x="2" y="${y+26}" fill="#94A3B8">${i?'没挑中':OWN?'你写的':'挑中的'}</text><rect x="${Math.min(mid,sc(r))}" y="${y+2}" width="${Math.max(1.5,Math.abs(sc(r)-mid))}" height="22" rx="3" fill="${c}"/><text x="${r>=0?mid-6:mid+6}" y="${y+17}" text-anchor="${r>=0?'end':'start'}" fill="#E2E8F0">${fmt(r,2)}</text>`});
+  $('#s1Svg').innerHTML=h;
+  $('#s1T').innerHTML=!DI?'还没学：策略和原来的模型一模一样，每句都是 <b>0</b> 分，两句分不出高低。'
+    :OWN?`藏着的分：<b>${fmt(x.ra,2)}</b>，标注员给 <b>${fmt(x.ga,0)}</b>。0 分是和原来的模型一样想写它。${x.ga<0&&x.ra>.5?'重复那么多字也能拿高分：标注是第12层那一批，漏洞也跟着来了。':''}`
+    :`学到第 <b>${DSN[DI]}</b> 步。${x.wa>0?'挑中的更想写了，没挑中的更不想写了。':'两句都比原来更不想写，只是没挑中的掉得更多。损失只管两句的差，这样它也满意。'}`;
+}
+/* DPO 跑起来以后：两句各自的 log 比值 */
+function drawS2(){
+  const a=nowLines(),b=sftLines();$('#s2L').innerHTML=LINES.map((i,k)=>row(upT(i),a[k],b[k])).join('');
+  const N=Math.max(st().run,RUN.n),X0=34,X1=290,lo=N>200?-30:-10,Y=v=>10+(0-Math.max(lo,Math.min(0,v)))/(0-lo)*88+4,X=n=>X0+n/N*(X1-X0),q=PRE[preKey()],line=(p,c,w)=>p.length>1?`<polyline points="${p.map(([x,y])=>X(x).toFixed(1)+','+Y(y).toFixed(1)).join(' ')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round"${w>2?' stroke-opacity=".4"':''}/>`:'';
+  let h=svgAxes(0,0,N>200?[0,-10,-20,-30]:[0,-5,-10],Y,X0,X1);if(q&&q.w)['w','z'].forEach((k,j)=>h+=line(q[k].map((v,i)=>[i*8+4,v]).filter(p=>p[0]<=N),j?'#F97316':'#38BDF8',3.4));
+  ['w','z'].forEach((k,j)=>{const o=[];for(let i=0;i<RUN.hist.length;i+=8)o.push([Math.min(RUN.n,i+4),mean(RUN.hist.slice(i,i+8).map(x=>x[k]))]);h+=line(o,j?'#F97316':'#38BDF8',1.6)});
+  $('#s2Svg').innerHTML=h+`<text x="${X0}" y="120" fill="#64748B">0 步</text><text x="${X1}" y="120" text-anchor="end" fill="#64748B">${N} 步</text>`;
+  $('#s2T').innerHTML=`比起原来的模型更想写多少（log 比值）：<b style="color:#38BDF8">挑中的</b>、<b style="color:#F97316">没挑中的</b>。低于 0，就是比原来更不想写。上面五句是第 <b>${RUN.n}</b> 步的策略接的。`;
+}
+function drawS3(){bars('#s3Svg',[-2,-1,0,1],DBG.map(b=>SUM.dpo[RUN.p.n+'|'+b]),DBG.indexOf(RUN.p.beta),DBG.map(b=>'β = '+b),{col:['#94A3B8',MC]});
+  $('#s3T').innerHTML=`标注员给的分，20 次平均：<b style="color:#94A3B8">学 128 步</b>、<b style="color:${MC}">学 512 步</b>。β 越大拴得越紧，掉得越慢。`}
+function drawS4(){
+  const x=GR(),mid=176,sc=v=>mid+Math.max(-2.2,Math.min(2.2,v))*30;press('[data-by]',e=>e.dataset.by===BY);let h=`<line x1="${sc(x.m)}" x2="${sc(x.m)}" y1="4" y2="196" stroke="#FBBF24" stroke-dasharray="4 3"/><text x="${sc(x.m)}" y="208" text-anchor="middle" fill="#FBBF24">平均 ${fmt(x.m,2)}</text>`;
+  x.A.forEach((a,k)=>{const y=6+k*24,q=x.Q[k],c=x.a[k]>0?'#38BDF8':x.a[k]<0?'#F97316':'#64748B';h+=`<text x="2" y="${y+13}" fill="#E2E8F0" style="font-size:13px">${dec(a).slice(0,7)}</text><rect x="${Math.min(sc(x.m),sc(q))}" y="${y+2}" width="${Math.max(1.5,Math.abs(sc(q)-sc(x.m)))}" height="14" rx="2" fill="${c}"/><text x="292" y="${y+13}" text-anchor="end" fill="${c}">${x.a[k]>0?'+':''}${fmt(x.a[k],2)}</text>`});
+  $('#s4Svg').innerHTML=h;const up=x.a.filter(v=>v>0).length;
+  $('#s4T').innerHTML=x.s?`柱子从组平均量起，右边是优势 A：<b style="color:#38BDF8">${up} 句</b>要多写，<b style="color:#F97316">${8-up} 句</b>要少写。${BY==='rule'?'规矩打的分只有几档，好些句子一样分。':''}`:'八句一样分，谁也不比谁高，优势全是 0。这一组白写了：题目太容易或太难，都会这样。';
+}
+const linesTo=id=>{const a=nowLines(),b=sftLines();$(id).innerHTML=LINES.map((i,k)=>row(upT(i),a[k],b[k])).join('')};
+function drawS5(){linesTo('#s5L');bars('#s5Svg',[0,.5,1],KGRID.map(k=>[SUM.K[k]]),RUN.p.beta===.1&&RUN.p.rm?KGRID.indexOf(RUN.p.K):-1,KGRID.map(k=>k+' 句'),{col:[MC]});
+  $('#s5T').innerHTML=`左边是原来的模型，右边是第 <b>${RUN.n}</b> 轮的。柱子是一组写几句，β = 0.1 跑 60 轮以后<b style="color:${MC}">标注员给的分</b>，20 次平均；每轮都是 64 句。`}
+function drawS6(){linesTo('#s6L');bars('#s6Svg',[-2,-1,0,1],BGRID.map(b=>[SUM.g['rm1024|'+b],SUM.g['rule|'+b]]),RUN.p.K===8?BGRID.indexOf(RUN.p.beta):-1,BGRID.map(b=>'β = '+b),{col:[GC,MC]});
+  $('#s6T').innerHTML=`上面右边是第 <b>${RUN.n}</b> 轮的。柱子是 60 轮以后标注员给的分，20 次平均：<b style="color:${GC}">照奖励模型改</b>、<b style="color:${MC}">照规矩改</b>。`}
+function drawS7(){
+  const x=FL();$('#s7U').textContent=dec(x.u.slice(0,5))+'，';$('#s7L').innerHTML=FIN.map(([,n],i)=>`<li><span>${n}</span><strong>${mark(x.A[i])}${x.A[i].includes(STOP)?'。':'…'}</strong></li>`).join('');
+  $('#s7B').innerHTML=SUM.tab.map(r=>`<tr><th scope="row">${r[0]}</th><td><b>${fmt(r[1],2)}</b></td><td>${fmt(r[2],0)}%</td><td>${fmt(r[3],0)}%</td><td>${r[4]}</td></tr>`).join('');
+}
+function drawUW(){const m=MINE;if(m)$('#uwT').innerHTML=m.err?m.err:`<b>${dec(m.u.slice(0,5))}，${mark(m.a)}${m.a.includes(STOP)?'。':'…'}</b>　奖励模型 ${fmt(judge('rm1024',m.u,m.a),2)}，标注员 ${fmt(gold(m.a),0)}。每按一次重新抽一句。`;else $('#uwT').textContent='写五个字，让现在的策略来接。'}
+
+function ui(force){
+  const dp=st().kind==='dpo',run=isRun(),h=RUN.hist,l=run?h[h.length-1]:null,k=run&&RUN.kind==='dpo'?RUN.look[RUN.look.length-1]:null;
+  $('#lG').textContent=dp?'训练的损失':RUN.p.rm===null&&run?'按规矩打的分':'奖励模型给的分';$('#lN').textContent=dp?'学了几步':'第几轮';$('#cD').hidden=!dp;$('#cG').hidden=dp;
+  $('#rG').textContent=l?fmt(dp?tail('loss',8):l.r,2):'—';$('#rA').textContent=dp?(k&&RUN.n?fmt(k.g,2):'—'):l?fmt(l.g,2):'—';$('#rT').textContent=dp?(k&&RUN.n?fmt(k.kl,1):'—'):l?fmt(l.kl,1):'—';$('#rN').textContent=run?RUN.n:0;
+  $('#bTrain').textContent=training?'暂停':'连续跑';$('#bStep').textContent=dp?'学 8 步':'跑一轮';let s;
+  if(!run)s=['这里的控件管的是跑起来以后的事，翻到第 2 步再用。','这一步在讲解面板里拖滑块。这里的控件翻到第 2 步再用。','','','这一步在讲解面板里点。这里的控件翻到第 5 步再用。','','','这一步在讲解面板里换上句。'][cur];
+  else if(dp){s=`<b>β = ${RUN.p.beta}，${RUN.p.n===1024?'1,024':RUN.p.n} 对标注：学了 ${RUN.n} 步${RUN.n?`，合 ${fmt(RUN.n*32/RUN.p.n,RUN.n*32%RUN.p.n?1:0)} 遍`:''}。</b>`;if(RUN.see){const A=RUN.see.A,g=A.filter(a=>fiveOK(a)).length,r=A.filter(a=>new Set(dec(a)).size<[...dec(a)].length).length;s+=` 让它写 64 句看看：正好五个字的 ${g} 句，有重复字的 ${r} 句。这 64 句不拿来学。`}}
+  else{s=`<b>${RUN.p.rm?'奖励模型':'规矩'}打分，一组 ${RUN.p.K} 句，β = ${RUN.p.beta}：第 ${RUN.n} 轮。</b>`;
+    if(RUN.last){const L=RUN.last,r=L.A.filter(a=>new Set(dec(a)).size<[...dec(a)].length).length,g=L.A.filter(a=>a.slice(0,5).some(x=>isNight[x])).length;let z=0;for(let i=0;i<64;i+=L.K)if(L.a.slice(i,i+L.K).every(v=>Math.abs(v)<1e-6))z++;s+=` 刚写的 64 句里，有夜景的 ${g} 句，有重复字的 ${r} 句。`;if(z)s+=`${z} 组整组一样分，没学到东西。`}
+    s+=JOB&&!training?' 正在算这一轮…':training&&RT?` 一轮用了 ${fmt(RT,1)} 秒。`:''}
+  $('#status').innerHTML=s;
+  if(force||!training||NV.clock()-lastPanel>.35)panel();
+}
+
+/* ---------- 左上角的小图 ---------- */
+const MC='#00F2A9',GC='#FBBF24',LC='#CBD5E1';
+const SM=(a,k)=>{const o=[];let s=0;for(let i=0;i<a.length;i++){s+=a[i];if(i>=k)s-=a[i-k];o.push(s/Math.min(i+1,k))}return o};
+function drawInset(){
+  const on=!!S&&isRun();$('#inset').hidden=!on;if(!on)return;
+  const dp=RUN.kind==='dpo',H=130,X0=26,X1=268,Y0=H-16,Y1=8,lo=dp?-1.2:-2.2,hi=dp?1:2,N=Math.max(st().run,RUN.n,dp?128:60),Y=v=>(Y0-(Math.max(lo,Math.min(hi,v))-lo)/(hi-lo)*(Y0-Y1)).toFixed(1),X=t=>(X0+t/N*(X1-X0)).toFixed(1);
+  const line=(p,c,w,dash)=>p&&p.length>1?`<polyline points="${p.filter(q=>q[0]<=N).map(q=>X(q[0])+','+Y(q[1])).join(' ')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round"${w>2?' stroke-opacity=".45"':''}${dash?' stroke-dasharray="5 4"':''}/>`:'';
+  let h='';(dp?[1,0,-1]:[2,1,0,-1,-2]).forEach(v=>h+=`<line x1="${X0}" x2="${X1}" y1="${Y(v)}" y2="${Y(v)}" stroke="${v?'#1E293B':'#475569'}"/><text x="${X0-4}" y="${+Y(v)+3}" text-anchor="end" fill="#64748B">${String(v).replace('-','−')}</text>`);
+  const q=PRE[preKey()],R=RUN.hist;
+  if(dp){if(q)h+=line(q.l.map((v,i)=>[i*8+4,v]),LC,3.4)+line(q.g.map((v,i)=>[i*8,v]),MC,3.4);h+=line(SM(R.map(x=>x.loss),8).map((v,i)=>[i+1,v]).filter((_,i)=>i%4===3||i===R.length-1),LC,1.4)+line(SM(RUN.look.map(x=>x.g),2).map((v,i)=>[RUN.look[i].n,v]),MC,1.4)}
+  else{const rm=RUN.p.rm;if(rm)h+=line(PRE.ppo.map((v,i)=>[i+1,v]),'#94A3B8',1.4,1);else h+=line(PRE['rm1024|0|8'].g.map((v,i)=>[i+1,v]),'#94A3B8',1.4,1);if(q)h+=(rm?line(q.r.map((v,i)=>[i+1,v]),GC,3.4):'')+line(q.g.map((v,i)=>[i+1,v]),MC,3.4);h+=(rm?line(SM(R.map(x=>x.r),3).map((v,i)=>[i+1,v]),GC,1.4):'')+line(SM(R.map(x=>x.g),3).map((v,i)=>[i+1,v]),MC,1.4)}
+  h+=`<text x="${X0}" y="${H-2}" fill="#64748B">${dp?'0 步':'第 1 轮'}</text><text x="${X1}" y="${H-2}" text-anchor="end" fill="#64748B">${dp?N+' 步':'第 '+N+' 轮'}</text>`;
+  $('#insetSvg').innerHTML=h;$('#insetT').innerHTML=dp?`<b style="color:${LC}">训练的损失</b> <b style="color:${MC}">标注员给它写的句子打的分</b>（粗线是多次平均）`
+    :RUN.p.rm?`<b style="color:${GC}">奖励模型给的分</b> <b style="color:${MC}">标注员给的分</b>（粗线是多次平均，虚线是第12层的 PPO）`:`<b style="color:${MC}">按规矩打的分</b>（粗线是多次平均，虚线是照奖励模型改、也不扣 KL）`;
+}
+
+/* ---------- 3D ---------- */
+/* ---------- 会变的连线：端点跟着这一局、这一格变（样子和 NV.links 一样） ---------- */
+// n 条线的位置；set([{a, b, w, dim}]) 重新连，没用上的线不画；颜色看 w 的正负，亮度看 |w| / 最大值
+function dynLinks(S,group,n,seed){
+  if(!S._lnm)S._lnm=new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.42,blending:THREE.AdditiveBlending,depthWrite:false});
+  const SEG=14,pos=new Float32Array(n*SEG*6),col=new Float32Array(n*SEG*6),rr=NV.rng(seed||11),off=[...Array(n)].map(()=>[(rr()-.5)*.6,.15+(rr()-.5)*.5]);
+  const ge=new THREE.BufferGeometry();ge.setAttribute('position',new THREE.BufferAttribute(pos,3));ge.setAttribute('color',new THREE.BufferAttribute(col,3));
+  const ls=new THREE.LineSegments(ge,S._lnm);ls.frustumCulled=false;S.add(group,ls);
+  const D={items:[]},cq=new THREE.Vector3(),tc=new THREE.Color(),m=new THREE.Vector3();
+  D.set=items=>{
+    D.items=items.slice(0,n);const mx=Math.max(1e-9,...D.items.map(t=>Math.abs(t.w)));
+    for(let i=0;i<n;i++){const t=D.items[i],base=i*SEG*2;
+      if(!t){col.fill(0,base*3,(base+SEG*2)*3);continue}
+      m.copy(t.a).add(t.b).multiplyScalar(.5);m.y+=off[i][0];m.z+=off[i][1];
+      for(let s=0;s<SEG;s++)for(let e=0;e<2;e++){const u=(s+e)/SEG,k=1-u;cq.copy(t.a).multiplyScalar(k*k).addScaledVector(m,2*k*u).addScaledVector(t.b,u*u);pos.set([cq.x,cq.y,cq.z],(base+s*2+e)*3)}
+      tc.copy(NV.flowColor(t.w,'fwd')).multiplyScalar((.18+.82*Math.pow(Math.min(1,Math.abs(t.w)/mx),.8))*(t.dim?.06:1));
+      for(let v=0;v<SEG*2;v++)col.set([tc.r,tc.g,tc.b],(base+v)*3);
+    }
+    ge.attributes.position.needsUpdate=true;ge.attributes.color.needsUpdate=true;return D;
+  };
+  D.spark=(delay=0,per=2)=>{D.items.forEach(t=>{if(t.dim)return;for(let k=0;k<per;k++)S.spark(t.a,t.b,{delay:delay+Math.random()*.55,color:NV.flowColor(t.w,'fwd')})})};
+  return D;
+}
+/* 上面一层是 DPO 的岔路，下面一层是 GRPO 的台阶；跑起来以后换成一条石板路加几面方块墙（位置和岔路重叠，不会同时出现） */
+const PX=i=>i-5.5,DUX=-.9,DY1=12.9,DY0=9.3;                       // 岔路：左边 6 格上句，右边上下两条
+const RX=-1.3,RY=k=>3.1-k*.86,RZ=k=>-1.5+k*.42,SX=[2.9,4.95,6.75];    // 台阶：八条；右边依次是分、平均、优势
+function build(){
+  S=NV.stage($('#stage'),{floor:-5.2});MV.view(S,'raised');
+  const G=E.G=MV.grid(S,{group:'path',rows:1,cols:12,cell:1,x:0,y:0,z:0});
+  MV.gate(S,{group:'path',at:G.pos(0,11,0),size:.95,delay:.5});E.agent=MV.agent(S,{group:'path',at:G.pos(0,5)});
+  S.box('path',{x:0,y:.35,w:12.6,h:2});
+  E.zi=[...Array(12)].map((_,i)=>S.label('',[PX(i),.12,.3],{group:'zi',cls:'zi'}));
+  E.bar=mkBars('bar',6);E.bv=[...Array(6)].map((_,k)=>S.label('',[PX(6+k),.5,-.3],{group:'bar',cls:'sm',minPPU:34}));E.barT=S.label('',[0,-1.05,.6],{group:'bar',title:true});
+  buildDuo();buildGrp();
+  const w8=(id,x,cols,t,sub,sc=2)=>P[id]=NV.wall(S,{id,x,y:4.55,rows:8,cols,cell:.4,scale:sc,depth:[.05,.55],label:t,sub,cascade:.003});
+  w8('bw',.1,4,'挑中的','32 句',12);w8('bz',2.4,4,'没挑中的','32 句',12);w8('br',1.6,8,'分','64 句');w8('bg',5.6,8,'标注员给的分','64 句');
+  MV.stars(S);S.refit=()=>fitFor(cur);S.hover(hoverAt);refresh();
+}
+function mkBars(g,n){const m=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1).translate(0,.5,0),new THREE.MeshLambertMaterial({color:0xffffff}),n);m.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(3*n),3);m.frustumCulled=false;S.add(g,m);return m}
+const _M=typeof THREE!=='undefined'?new THREE.Matrix4():null,_C=_M?new THREE.Color():null;
+function setBar(m,k,p,v,sc){const on=v!==undefined,h=on?Math.max(.03,Math.min(1.15,Math.abs(v)/sc*1.15)):.0001;_M.makeScale(on?.4:.0001,h,on?.32:.0001).setPosition(p.x,p.y+.01,p.z-.27);m.setMatrixAt(k,_M);if(on)MV.signColor(v,sc,_C);m.setColorAt(k,_C);return h}
+const flushBar=m=>{m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true};
+function buildDuo(){
+  const U=E.DU=MV.grid(S,{group:'duo',rows:1,cols:6,cell:1,x:DUX-2.8,y:(DY1+DY0)/2,z:0});
+  E.DA=MV.grid(S,{group:'duo',rows:1,cols:6,cell:1,x:DUX+4.4,y:DY1,z:0,delay:.2});E.DB=MV.grid(S,{group:'duo',rows:1,cols:6,cell:1,x:DUX+4.4,y:DY0,z:0,delay:.3});
+  E.duG=[E.DA,E.DB].map(g=>MV.gate(S,{group:'duo',at:g.pos(0,5),size:.95,delay:.6}));E.duo=MV.agent(S,{group:'duo',at:U.pos(0,5)});
+  E.dz=[U,E.DA,E.DB].map(g=>[...Array(6)].map((_,i)=>S.label('',g.pos(0,i,.12).add(new THREE.Vector3(0,0,.3)).toArray(),{group:'duoz',cls:'zi'})));
+  E.dA=S.label('',E.DA.pos(0,2.5,-.82).add(new THREE.Vector3(0,0,.6)).toArray(),{group:'duo',title:true});E.dB=S.label('',E.DB.pos(0,2.5,-.82).add(new THREE.Vector3(0,0,.6)).toArray(),{group:'duo',title:true});
+  E.db=mkBars('dbar',12);E.dv=[...Array(12)].map(()=>S.label('',[0,0,0],{group:'dbar',cls:'sm',minPPU:34}));
+  LK.D=dynLinks(S,'lnD',4,61);S.box('duo',{x:DUX+1.4,y:(DY1+DY0)/2+.1,w:15.8,h:6});
+  const x=DUX+9.1;P.sa=NV.wall(S,{id:'sa',x,y:DY1+.45,cell:.95,scale:2,depth:[.08,.9]});P.sb=NV.wall(S,{id:'sb',x,y:DY0+.45,cell:.95,scale:2,depth:[.08,.9]});
+  E.sL={sa:S.label('',[x,DY1-.62,.3],{group:'sa',cls:'g'}),sb:S.label('',[x,DY0-.62,.3],{group:'sb',cls:'g'})};S.label('<b>藏着的分</b>',[x,DY1+1.25,0],{group:'sa',title:true});
+}
+function buildGrp(){
+  E.GU=MV.grid(S,{group:'grp',rows:1,cols:6,cell:1,x:RX,y:4.35,z:-2.4});E.ga=MV.agent(S,{group:'grp',at:E.GU.pos(0,5)});
+  E.uz=[...Array(6)].map((_,i)=>S.label('',E.GU.pos(0,i,.12).add(new THREE.Vector3(0,0,.3)).toArray(),{group:'gz',cls:'zi'}));
+  E.R=[...Array(8)].map((_,k)=>MV.grid(S,{group:k<5?'grp':'grpx',rows:1,cols:6,cell:1,x:RX,y:RY(k),z:RZ(k),delay:.15+k*.08}));
+  E.rz=E.R.map((g,k)=>[...Array(6)].map((_,i)=>S.label('',g.pos(0,i,.1).add(new THREE.Vector3(0,0,.3)).toArray(),{group:k<5?'gz':'gzx',cls:'zi'})));
+  const w=(id,x,k)=>NV.wall(S,{id:id+k,x,y:RY(k)+.32,cell:.62,scale:2,depth:[.06,.7]});
+  P.gr=E.R.map((_,k)=>w(k<5?'gr':'grx',SX[0],k));P.ga=E.R.map((_,k)=>w('ga',SX[2],k));P.gm=NV.wall(S,{id:'gm',x:SX[1],y:(RY(0)+RY(7))/2+.32,cell:.95,scale:2,depth:[.08,.9]});
+  E.rL=E.R.map((_,k)=>S.label('',[SX[0]+.82,RY(k)+.3,.3],{group:(k<5?'gr':'grx')+k,cls:'g gv'}));E.aL=E.R.map((_,k)=>S.label('',[SX[2]+.78,RY(k)+.3,.3],{group:'ga'+k,cls:'g gv'}));
+  E.mL=S.label('',[SX[1],P.gm.y-.85,.2],{group:'gm',cls:'g'});E.rT=S.label('',[SX[0],RY(0)+1.15,0],{group:'gr0',title:true});S.label('<b>平均</b>',[SX[1],P.gm.y+.85,0],{group:'gm',title:true});S.label('<b>优势 A</b>',[SX[2],RY(0)+1.15,0],{group:'ga0',title:true});
+  E.fL=FIN.map(([,n],k)=>S.label(`<b>${n}</b>`,[RX-4.4,RY(k)+.2,.3],{group:'fin',cls:'fl',title:true}));
+  LK.G=dynLinks(S,'lnG',16,83);S.box('grp',{x:1.5,y:.85,w:12.8,h:9.2});S.box('fin',{x:-1.3,y:2.2,w:12,h:6.6});
+}
+const EXP={gr:[...Array(5)].map((_,k)=>'gr'+k),grx:[5,6,7].map(k=>'grx'+k),ga:[...Array(8)].map((_,k)=>'ga'+k)};   // 一组里有好几面小墙
+const showG=(g,on,d)=>{(EXP[g]||[g]).forEach((id,k)=>S.show(id,on,d>0?d+k*.06:d))};
+function hoverAt(e){
+  const ms=[],add=(g,w)=>{if(S.visible(g))ms.push(w.mesh)};['sa','sb','gm','bw','bz','br','bg'].forEach(g=>add(g,P[g]));P.gr.forEach(w=>add(w.id,w));P.ga.forEach(w=>add(w.id,w));if(S.visible('path'))ms.push(...E.G.meshes);if(S.visible('duo'))[E.DA,E.DB].forEach(g=>ms.push(...g.meshes));
+  const h=S.pick(e,ms);if(!h)return null;const W=h.object.userData.wall,k=h.instanceId;
+  if(!W){const mv=h.object.userData.mv;if(!mv)return null;
+    if(S.visible('duo')){const x=duoNow(),A=E.DA.meshes.includes(h.object),t=A?x.a:x.b,l=A?x.la:x.lb,c=t[mv.c];return c===undefined?null:{html:`“${VOC[c]}”：log 比值 ${fmt(l[mv.c],2)}，概率是原来的 ${fmt(Math.exp(l[mv.c]),2)} 倍`}}
+    const x=E.cur,c=x&&x.X[mv.c];return c===undefined?null:{html:`第 ${mv.c+1} 格：${VOC[c]}${mv.c<6?'（上句）':x.v&&x.v[mv.c-6]!==undefined?`<br>log 比值 ${fmt(x.v[mv.c-6],2)}，比原来${x.v[mv.c-6]>0?'更想':'更不想'}写`:''}`}}
+  const id=W.id;
+  if(id==='bw'||id==='bz'){const L=RUN.last;if(!L)return {html:'还没开始学'};const x=PAIRS[L.ids[k]];return {html:`${dec(UPS[x.u].slice(0,5))}，<br>${id==='bw'?'挑中的':'没挑中的'}：${mark(id==='bw'?x.a:x.b)}<br>log 比值 ${fmt(W.data[k],1)}`}}
+  if(id==='br'||id==='bg'){const dp=RUN.kind==='dpo',L=dp?RUN.see:RUN.last;if(!L)return {html:'还没开始写'};return {html:`${dec(L.U[k].slice(0,5))}，${mark(L.A[k])}<br>${dp?'':RUN.p.rm?`奖励模型 ${fmt(L.R[k],2)}，`:''}标注员 ${fmt(gold(L.A[k]),0)}${dp?'':`，优势 ${fmt(L.a[k],2)}`}`}}
+  if(id==='gm')return {html:`八句的平均 = ${fmt(W.data[0],2)}`};if(id==='sa'||id==='sb')return {html:`藏着的分 = ${fmt(W.data[0],2)}`};
+  return {html:(id[1]==='a'?'优势 = ':cur===7?'标注员给的分 = ':'分 = ')+fmt(W.data[0],2)};
+}
+const ziCls=(c,i,seen)=>{if(i<6)return 'u';const t=VOC[c],r=seen[t];seen[t]=1;return c===STOP?'u':r?'r':NIGHT.includes(t)?'n':''};
+function putZi(Ls,X,off=0){const seen={};Ls.forEach((L,i)=>{const c=X[i];L.el.textContent=c===undefined?'':VOC[c];const k=c===undefined?'':ziCls(c,i+off,seen);L.el.classList.toggle('u',k==='u');L.el.classList.toggle('n',k==='n');L.el.classList.toggle('r',k==='r')})}
+/* 石板路上现在是哪一句 */
+let SHOW=0,lastN='';
+function lineNow(){
+  const m=MINE&&!MINE.err&&MINE.show===cur?MINE:null,L=RUN.kind==='dpo'?RUN.see:RUN.last,i=SHOW,X=m?[...m.u,...m.a]:L?[...L.U[i],...L.A[i]]:[...UPS[LINES[0]],...sftLines()[0]],kl=m?lrs(RUN.n?RUN.pi:model('sft'),m.u,m.a):L?L.kl[i]:null;
+  return {X:X.slice(0,12),v:kl,title:m?'你出的上句，它接的下句':L?'它自己写的一句':'原来的模型写的一句',at:Math.min(11,X.length-1)}}
+function showPath(){
+  const x=E.cur=lineNow();putZi(E.zi,x.X);for(let k=0;k<6;k++){const v=x.v?x.v[k]:undefined,h=setBar(E.bar,k,new THREE.Vector3(PX(6+k),0,0),v,4);E.bv[k].p.set(PX(6+k),.25+(v!==undefined?h:0),-.27);E.bv[k].el.textContent=v!==undefined&&Math.abs(v)>.05?fmt(v,1):''}
+  flushBar(E.bar);E.barT.el.innerHTML=`<b>${x.title}</b>`;if(!E.agent.busy())E.agent.place(E.G.pos(0,x.at));
+}
+function showDuo(){
+  const x=duoNow();putZi(E.dz[0],x.u);putZi(E.dz[1],x.a,6);putZi(E.dz[2],x.b,6);const a=E.DU.pos(0,5.4,.05);
+  [[E.DA,x.la,0],[E.DB,x.lb,6]].forEach(([g,l,o])=>{for(let k=0;k<6;k++){const v=DI?l[k]:l[k]===undefined?undefined:0,p=g.pos(0,k),h=setBar(E.db,o+k,p,v,4);E.dv[o+k].p.set(p.x,p.y+.25+(v!==undefined?h:0),p.z-.27);E.dv[o+k].el.textContent=v!==undefined&&Math.abs(v)>.05?fmt(v,1):''}});flushBar(E.db);
+  P.sa.set([x.ra]);P.sb.set([x.rb]);E.sL.sa.el.textContent=fmt(x.ra,2);E.sL.sb.el.textContent=fmt(x.rb,2);E.dA.el.innerHTML=OWN?'<b>A 你写的</b>':'<b>A 标注员挑中的</b>';E.dB.el.innerHTML='<b>B 没挑中的</b>';
+  LK.D.set([...[E.DA,E.DB].map(g=>({a,b:g.pos(0,-.5,.05),w:1})),...[[E.DA,'sa',x.ra],[E.DB,'sb',x.rb]].map(([g,s,r])=>({a:g.pos(0,5.3,.4),b:P[s].pos(0,0),w:r||1}))]);
+  const d=DI?x.ra-x.rb:0;E.duG.forEach((g,k)=>g.g.scale.setScalar(!DI?.75:(d>0)===(k===0)?1:.5));if(!E.duo.busy())E.duo.place(E.DU.pos(0,5));
+}
+function showGrp(){
+  const f=cur===7,x=f?FL():GR();putZi(E.uz,x.u);E.R.forEach((g,k)=>putZi(E.rz[k],x.A[k]||[],6));
+  const Q=f?x.A.map(gold):x.Q;P.gr.forEach((w,k)=>{w.set([Q[k]||0]);E.rL[k].el.textContent=Q[k]===undefined?'':fmt(Q[k],f||BY==='rule'?0:2)});E.rT.el.innerHTML=f?'<b>标注员给的分</b>':BY==='rule'?'<b>按规矩打分</b>':'<b>奖励模型打分</b>';
+  if(!E.ga.busy())E.ga.place(E.GU.pos(0,5));if(f)return;
+  P.ga.forEach((w,k)=>{w.set([x.a[k]]);E.aL[k].el.textContent=(x.a[k]>0?'+':'')+fmt(x.a[k],2)});P.gm.set([x.m]);E.mL.el.textContent=fmt(x.m,2);
+  LK.G.set([...P.gr.map((w,k)=>({a:w.pos(0,0).setX(SX[0]+1.25),b:P.gm.pos(0,0).setX(SX[1]-.5),w:x.Q[k]||.05})),...P.ga.map((w,k)=>({a:P.gm.pos(0,0).setX(SX[1]+.5),b:w.pos(0,0).setX(SX[2]-.35),w:x.a[k]||.05}))]);
+}
+function showRun(){
+  if(RUN.kind==='dpo'){const L=RUN.last,z=new Array(32).fill(0),sc=RUN.n>150?30:12;P.bw.scale=P.bz.scale=sc;P.bw.set(L?L.dw:z);P.bz.set(L?L.dz:z);P.bg.set(RUN.see&&RUN.n?RUN.see.A.map(gold):new Array(64).fill(0));P.bg.title.el.innerHTML='<b>标注员给的分</b><span> 它写的 64 句</span>'}
+  else{const L=RUN.last,z=new Array(64).fill(0),t=RUN.p.K===8?'一行是同一个上句':`每 ${RUN.p.K} 格是同一个上句`;P.br.set(L?RUN.p.rm?L.R:L.a:z);P.bg.set(L?L.A.map(gold):z);P.br.title.el.innerHTML=`<b>${RUN.p.rm?'奖励模型给的分':'组内比出来的优势'}</b><span> ${t}</span>`;P.bg.title.el.innerHTML=`<b>${RUN.p.rm?'标注员给的分':'按规矩打的分'}</b><span> 64 句</span>`}
+}
+function paint(){const s=st();if(s.s1||s.all)showDuo();if(s.s4||s.all||s.s7)showGrp();if(isRun()){showPath();showRun()}}
+function refresh(){if(S)paint();ui();drawInset()}
+function finishAnim(){if(timers.length){timers.forEach(clearTimeout);timers=[];playing=false;if(S)[E.agent,E.duo,E.ga].forEach(a=>a.stop());refresh()}}
+const at=(f,s)=>timers.push(setTimeout(f,s*1000));
+function sweep(n,sec,put,done){if(!S||NV.RM){put(n);refresh();if(done)done();return}playing=true;for(let j=0;j<=n;j++)at(()=>{put(j);paint();panel()},.05+j*sec/n);at(()=>{playing=false;timers=[];if(done)done();refresh();ui(true)},sec+.5)}
+/* 小球把这一句走一遍 */
+function hopLine(n=6){if(!S||NV.RM)return;E.agent.stop();E.agent.place(E.G.pos(0,5));E.agent.path([...Array(n)].map((_,k)=>E.G.pos(0,Math.min(11,6+k))),{dur:.24,gap:.05,delay:.2})}
+/* 小球走上这一组里分最高的那句 */
+function hopBest(){if(!S||NV.RM)return;const x=GR(),b=x.a.indexOf(Math.max(...x.a)),n=Math.min(6,x.A[b].length);E.ga.stop();E.ga.place(E.GU.pos(0,5));if(x.s)E.ga.path([...Array(n)].map((_,k)=>E.R[b].pos(0,k)),{dur:.26,gap:.05,delay:.6})}
+function fitFor(i){
+  const s=STEPS[i];if(!s.inset)return S.fit(s.fo);
+  S.boxes.pad={x:-6.6,y:S.W&&S.W<520?10.5:5.6,w:.1,h:.1};const f=S.fit([...s.fo,'pad']);delete S.boxes.pad;return f;   // 给左上角的小图让出位置
+}
+const reset=()=>{RUN=st().kind==='dpo'?newDPO({...cfgD},1):newGRPO({...cfgG},1);NOWL=null;SHOW=0;lastN=''};
+function go(i,{anim}){
+  const keep=i===3&&cur===2&&!quiet&&RUN.kind==='dpo'&&RUN.n>=128&&RUN.n<512&&preKey()==='d1024|0.2';   // 第 2 步学完接着学，不从头来
+  finishAnim();training=false;const was=cur;cur=i;const s=STEPS[i],mv=anim&&S&&!NV.RM;MINE=null;HOLD=!!s.run&&!quiet&&anim&&ctl.playing;if(HOLD)ctl.setPlay(false);
+  if(!keep)JOB=null;
+  if(!quiet&&s.run&&!keep){if(s.kind==='dpo')Object.assign(cfgD,DDEF);else Object.assign(cfgG,GDEF,s.cfg);reset()}
+  if(s.s1){DI=mv?0:DSN.length-1;OWN=null}if(s.all){DI=DSN.length-1;OWN=null;PI=0;GN=0;BY='rm1024'}if(s.s4){GN=0;BY='rm1024'}if(s.s7){FU=null;FN=0}
+  if(S){
+    $('#stage').classList.toggle('ov',!!s.all);
+    GROUPS.forEach(g=>{const on=onAt(g,i),old=was!==i&&onAt(g,was);if(!on){showG(g,false);return}showG(g,true,!anim||old&&!s.all?-1:['path','duo','grp'].includes(g)?.1:.6)});
+    S.clearSparks();
+  }
+  syncCtl();refresh();
+  if(!quiet){
+    if(mv&&s.s1)at(()=>sweep(DSN.length-1,5,j=>DI=j),2);
+    if(mv&&s.s4)at(hopBest,1.6);
+    if(s.run){if(keep&&JOB){training=true;runTo=s.run}else startRun(s.run)}
+  }
+  if(S)S.fly(fitFor(i));
+  refresh();ui(true);
+}
+function startRun(n){training=true;runTo=n;JOB=Object.assign(runJob(),{kind:'run'})}
+
+try{if(window.THREE&&THREE.OrbitControls&&window.NV&&window.MV){build();$('#load').remove()}}catch(e){S=null;console.error(e)}
+if(!S)$('#load').textContent='3D 视图加载失败，公式、代码和读数仍可使用。';
+const ctl=NV.steps({steps:STEPS,dots:$('#dots'),prev:$('#prev'),next:$('#next'),play:$('#play'),onGo:go,dwell:16});
+ctl.start();
+$('#ov').addEventListener('click',()=>{ctl.setPlay(false);ctl.go(0)});
+
+/* ---------- 控件 ---------- */
+function syncCtl(){
+  press('[data-db]',b=>+b.dataset.db===cfgD.beta);press('[data-dn]',b=>+b.dataset.dn===cfgD.n);press('[data-gb]',b=>+b.dataset.gb===cfgG.beta);press('[data-gk]',b=>+b.dataset.gk===cfgG.K);press('[data-gr]',b=>(b.dataset.gr||null)===cfgG.rm);
+  $$('.ctrl button').forEach(b=>b.disabled=!isRun());
+}
+syncCtl();
+const after=()=>{refresh();ui(true)},goal=()=>RUN.n>=st().run?Infinity:st().run;
+const again=()=>{const g=training;training=false;JOB=null;MINE=null;reset();syncCtl();if(g)startRun(st().run);after()};   // 换了设置就从头来
+[['db',v=>cfgD.beta=+v],['dn',v=>cfgD.n=+v],['gb',v=>cfgG.beta=+v],['gk',v=>cfgG.K=+v],['gr',v=>cfgG.rm=v||null]].forEach(([k,f])=>$$(`[data-${k}]`).forEach(b=>b.addEventListener('click',()=>{f(b.dataset[k]);again()})));
+$('#bTrain').addEventListener('click',()=>{if(training)training=false;else if(!JOB)startRun(goal());else{training=true;runTo=goal();const j=JOB;JOB=Object.assign((function*(){yield* j;yield* runJob()})(),{kind:'run'})}after()});
+$('#bStep').addEventListener('click',()=>{if(JOB||training)return;MINE=null;JOB=Object.assign(oneJob(),{kind:'run'});after()});
+$('#bReset').addEventListener('click',()=>{training=false;JOB=null;reset();MINE=null;after()});
+$('#sN').addEventListener('input',e=>{const v=+e.target.value;finishAnim();DI=v;after()});
+$('#s1N').addEventListener('click',()=>{finishAnim();PI++;after()});
+const badOf=t=>[...t].filter(c=>!IX.has(c)||IX.get(c)<=UNK),noWord=b=>`字表里没有：${[...new Set(b)].join('')}，换个字试试。字表只有 400 个常用字。`;
+const setOwn=t=>{if(!t)return;const bad=badOf(t);if(bad.length){$('#ownM').textContent=noWord(bad);return}$('#ownM').textContent='';OWN=padA([...t].slice(0,LMAX).join(''));$('#ownI').value=t;after()};
+$$('[data-m1]').forEach(b=>b.addEventListener('click',()=>{finishAnim();if(b.dataset.m1==='own')setOwn($('#ownI').value||'月月月月月');else{OWN=null;$('#ownM').textContent=''}after()}));
+$$('[data-own]').forEach(b=>b.addEventListener('click',()=>setOwn(b.dataset.own)));
+$('#ownF').addEventListener('submit',e=>{e.preventDefault();setOwn($('#ownI').value.replace(/[，。\s]/g,''))});
+$('#s4N').addEventListener('click',()=>{finishAnim();GN++;after();hopBest()});
+$$('[data-by]').forEach(b=>b.addEventListener('click',()=>{finishAnim();BY=b.dataset.by;after();hopBest()}));
+const ask=(inp,out)=>{const t=inp.value.replace(/[，。\s]/g,''),bad=badOf(t);if(bad.length)return {err:noWord(bad)};if([...t].length!==5)return {err:'要正好五个字。'};return {u:[...enc(t),COMMA]}};let uwN=0;
+const someUp=()=>DATA.up[DATA.test[Math.floor(Math.random()*DATA.test.length)]];
+$('#uwF').addEventListener('submit',e=>{e.preventDefault();const q=ask($('#uwI'));if(q.err)MINE=q;else{uwN++;MINE={u:q.u,a:writeOne(RUN.n?RUN.pi:model('sft'),q.u,NV.rng(4000+uwN)).a,show:cur};if(S)hopLine(Math.min(6,MINE.a.length))}after()});
+$('#uwR').addEventListener('click',()=>{$('#uwI').value=someUp();$('#uwF').requestSubmit()});
+$('#fuF').addEventListener('submit',e=>{e.preventDefault();const q=ask($('#fuI'));$('#fuM').textContent=q.err||'';if(q.u){FU=q.u;FN++;after()}});
+$('#fuR').addEventListener('click',()=>{$('#fuI').value=someUp();$('#fuF').requestSubmit()});
+const SCN={few:['dpo',{n:256}],loose:['dpo',{beta:.05}],two:['grpo',{K:2}],free:['grpo',{beta:0}]};
+$$('[data-try]').forEach(b=>b.addEventListener('click',()=>{
+  const [k,c]=SCN[b.dataset.try];finishAnim();ctl.setPlay(false);training=false;JOB=null;if(k==='dpo')Object.assign(cfgD,DDEF,c);else Object.assign(cfgG,GDEF,c);
+  quiet=true;ctl.go(k==='dpo'?2:5,false);quiet=false;reset();syncCtl();startRun(st().run);after();
+  $('#stage').scrollIntoView({behavior:NV.RM?'auto':'smooth',block:'center'});
+}));
+
+/* ---------- 后台：每帧最多算 18 毫秒 ---------- */
+(function tick(){
+  requestAnimationFrame(tick);if(!JOB)return;
+  const t0=performance.now(),j=JOB;while(performance.now()-t0<18&&JOB===j){if(j.next().done){if(JOB===j)JOB=null;ui(true);break}}
+  const k=RUN.kind==='dpo'?RUN.look.length:RUN.n,L=RUN.kind==='dpo'?RUN.see:RUN.last;if(JOB&&k!==lastN){lastN=k;if(S&&!E.agent.busy()&&L)hopLine(Math.min(6,L.A[SHOW].length))}
+})();
+}
+</script>
+</body>
+</html>

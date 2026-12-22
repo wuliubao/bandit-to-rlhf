@@ -61,7 +61,7 @@ code{font-size:14px;background:var(--band);padding:2px 6px;border-radius:6px;ove
         <a class="btn" href="https://github.com/wuliubao/bandit-to-rlhf/blob/main/docs/plan.md">教学方案</a>
       </div>
     </div>
-    <svg id="map" viewBox="0 0 400 330" role="img" aria-label="路线图：基础 5 层，接着价值线 3 层、策略线 4 层，最后大模型 2 层和汇总层，已做好的是第0到第12层"></svg>
+    <svg id="map" viewBox="0 0 400 330" role="img" aria-label="路线图：基础 5 层，接着价值线 3 层、策略线 4 层，最后大模型 2 层和汇总层，已做好的是第0到第13层"></svg>
   </div>
 </section>
 <section class="band list">
@@ -98,7 +98,7 @@ const G=[
   ['11','改够了就停：PPO','layer11-ppo.html','概率比改到 1 ± ε 就不再给好处，一行裁剪换掉 TRPO 的那一整套；石板路上和 TRPO 比，再换成小车立杆和两张小网络。','11']]],
  ['大模型时代','llm',[
   ['12','照着人的喜好改：RLHF','layer12-rlhf.html','给上句写下句：先跟着人写的学，再从两句比一比里学出奖励模型，最后用 PPO 一个字一步地改；KL 不扣，它就去钻空子。','13'],
-  ['13','DPO 和 GRPO','','不要奖励模型（成对偏好），不要价值网络（组内比较）。','11、12'],
+  ['13','各省一样：DPO 和 GRPO','layer13-dpo-grpo.html','DPO 不学奖励模型，拿标注对直接改策略；GRPO 不要 Critic，同一个上句写八句互相比；奖励能用规矩算，奖励模型也不要了。','11、12'],
   ['汇总','算法地图','','两条主线怎样一步步修上一步的毛病，加一张选型图。','全课']]],
  ['支线：现实里的难题','side',[
   ['支线','MCTS','','有模型时往前搜：选择、扩展、模拟、回溯。接在第3层后面。','04'],

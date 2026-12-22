@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>强化学习 支线 离线强化学习</title>
+<meta name="claude:search" content="强化学习支线：离线强化学习，BCQ 和 CQL。手里只有一堆旧记录，不许再试。照抄走不出没人走过的路；直接套 DQN，没人走过的方向被猜得很高，取最大又专挑它，分越滚越高，一走就掉下悬崖。BCQ 不许挑没人走过的方向，CQL 把没人走过的分压低，两拨人的路就接起来了。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=JetBrains+Mono:wght@400&family=Noto+Sans+SC:wght@400;600;900&family=Sofia+Sans+Condensed:wght@800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="nnviz/nnviz.css">
+<style>
+.seg{margin-top:10px}
+.fx math{font-size:15px}
+.lb.end{color:#7DD3FC;font-weight:600;font-size:15px}
+.lb.bad{color:#F97316;font-weight:600;font-size:14px}
+.inset{width:min(300px,58%)}
+.inset svg text{font:10px "Instrument Sans",system-ui,sans-serif}
+.key i.dot{border-radius:50%}
+.route{margin-top:clamp(28px,4vw,48px)}
+.route>p{color:var(--mute);margin:0 0 16px;max-width:72ch}
+.crs .soon b{color:#475569}
+.crs span a{display:inline;padding:0;border:0;border-radius:0;background:none;color:var(--acc);text-decoration:none;white-space:normal}
+.crs i{font-style:normal;color:var(--ink)}
+.crs em{font-style:normal;color:#64748B}
+.crs h3{margin:14px 0 0;font-size:13px;font-weight:600;letter-spacing:.12em;color:var(--mute)}
+.crs h3:first-child{margin-top:0}
+.crs a,.crs p{grid-template-columns:5.2em minmax(0,1fr)}
+.crs b{white-space:nowrap}
+@media (max-width:520px){.crs a,.crs p{grid-template-columns:4.3em minmax(0,1fr);gap:10px;padding:10px 12px}.crs b{font-size:18px}}
+.lb.act{color:#64748B;font-size:13px;font-weight:600}
+.lb.act.on{color:#00F2A9}
+.lb.g{color:#00F2A9;font-weight:600;font-size:14px}
+.lb.zi{font:900 23px/1 "Noto Sans SC",system-ui,sans-serif;color:#F8FAFC}
+.lb.zi.u{color:#94A3B8;font-weight:600}
+.lb.zi.n{color:#7DD3FC}
+.lb.zi.r{color:#F97316}
+.lb.zi.s{font-size:19px;font-weight:600}
+.lb.zi.on{color:#00F2A9}
+@media (max-width:520px){.lb.zi{font-size:14px}.lb.zi.s{font-size:12px}}
+.lb.il{text-align:center;font-size:13px;line-height:1.35;color:var(--ink)}
+.lb.il.sm{font-size:12px;color:#94A3B8}
+.lb.il.hd{font-size:14px;color:#CBD5E1}.lb.il.hd b{font-weight:600;color:var(--ink);font-size:16px}
+.side .cap{color:var(--mute)}
+.side .h{font-size:13px;color:#CBD5E1;margin:12px 0 2px}
+.side .h i{display:inline-block;width:14px;height:3px;border-radius:2px;margin:0 6px 4px 0;vertical-align:middle}
+.lb.il.hd b{font-size:inherit}
+.lb.il.num{font-size:12px;color:#CBD5E1}
+@media (max-width:520px){.lb.il{font-size:9px}.lb.il.sm{font-size:9px}.lb.il.hd{font-size:10px}.lb.il.hd b{font-size:inherit}.lb.il.num{font-size:8px}}
+</style>
+</head>
+<body>
+<header class="band"><div class="in">
+<h1>支线：离线强化学习（BCQ 和 CQL）</h1>
+<p>手里只有一堆旧记录，不许再试，能不能学出比记录里的人更好的走法？照抄最多跟着人多的走；直接套第7层的 DQN，没人走过的方向会被猜得很高，一走就掉下悬崖。BCQ 不许挑没人走过的，CQL 把没人走过的分压低。这条支线接在第7层后面，也用到支线 模仿学习里的照抄。</p>
+</div></header>
+
+<section class="band main"><div class="in">
+<div class="viz">
+  <div class="stage" id="stage"><div class="load" id="load">正在加载 3D 视图…</div></div>
+  <div class="bar">
+    <button type="button" id="prev">← 上一步</button>
+    <button type="button" id="play" class="pri">播放讲解</button>
+    <button type="button" id="next">下一步 →</button>
+    <button type="button" id="ov">总览</button>
+    <div class="dots" id="dots"></div>
+  </div>
+  <p class="key"><i style="background:#38BDF8"></i>照抄 · <i style="background:#F97316"></i>离线 DQN · <i style="background:#A78BFA"></i>BCQ · <i style="background:var(--acc)"></i>CQL。石板上的柱子是猜的分，白线是满分 10；箭头是它挑的方向，<i style="background:#F97316"></i>橙色的一步就掉下去。拖动可以转着看，石板、柱子和方块都能指，点石板换位置。</p>
+  <div class="ctrl">
+    <div class="rd"><div class="big"><span id="l1"></span><output id="r1">—</output></div><div><span id="l2"></span><output id="r2">—</output></div><div><span id="l3"></span><output id="r3">—</output></div><div><span id="l4"></span><output id="r4">—</output></div></div>
+    <div id="cLg" hidden><div class="btns"><button type="button" class="pri" id="bLg">重新放一遍</button></div></div>
+    <div id="cCp" hidden><div class="btns"><button type="button" class="pri learn">从头再学</button></div></div>
+    <div id="cDq" hidden><div class="btns"><button type="button" class="pri learn">从头再学</button></div></div>
+    <div id="cWy" hidden><div class="btns"><button type="button" class="pri" id="bWy">换个猜错的地方</button></div></div>
+    <div id="cBq" hidden><div class="btns"><button type="button" class="pri learn">从头再学</button></div><div class="seg" role="group" aria-label="τ"><span>τ</span><button type="button" data-ta="0">0</button><button type="button" data-ta="0.1">0.1</button><button type="button" data-ta="0.3">0.3</button><button type="button" data-ta="0.5">0.5</button><button type="button" data-ta="1">1</button></div></div>
+    <div id="cCq" hidden><div class="btns"><button type="button" class="pri learn">从头再学</button></div><div class="seg" role="group" aria-label="α"><span>α</span><button type="button" data-al="0.01">0.01</button><button type="button" data-al="0.1">0.1</button><button type="button" data-al="0.3">0.3</button><button type="button" data-al="1">1</button><button type="button" data-al="10">10</button></div></div>
+    <div id="cRc" hidden></div>
+    <div id="cFr" hidden><div class="btns"><button type="button" class="pri learn">从头再学</button></div><div class="seg" role="group" aria-label="旧记录"><span>旧记录</span><button type="button" data-kd="two">两拨人</button><button type="button" data-kd="few">只有 20 趟</button><button type="button" data-kd="x">全是高手</button><button type="button" data-kd="r">全是乱走</button></div><div class="seg" role="group" aria-label="学法"><span>学法</span><button type="button" data-fr="copy">照抄</button><button type="button" data-fr="dqn">DQN</button><button type="button" data-fr="bcq">BCQ</button><button type="button" data-fr="cql">CQL</button></div><div class="seg" role="group" aria-label="τ" data-fk="bcq"><span>τ</span><button type="button" data-ta="0">0</button><button type="button" data-ta="0.1">0.1</button><button type="button" data-ta="0.3">0.3</button><button type="button" data-ta="0.5">0.5</button><button type="button" data-ta="1">1</button></div><div class="seg" role="group" aria-label="α" data-fk="cql"><span>α</span><button type="button" data-al="0.01">0.01</button><button type="button" data-al="0.1">0.1</button><button type="button" data-al="0.3">0.3</button><button type="button" data-al="1">1</button><button type="button" data-al="10">10</button></div></div>
+    <div id="cGo" hidden><div class="btns"><button type="button" class="goon">再走一趟</button></div><div class="seg" role="group" aria-label="从哪出发"><span>从哪出发</span><button type="button" data-go="w">西门</button><button type="button" data-go="s">南码头</button></div></div>
+    <div id="cSd" hidden><div class="seg" role="group" aria-label="随机数"><span>随机数</span><button type="button" data-sd="1">1</button><button type="button" data-sd="2">2</button><button type="button" data-sd="3">3</button><button type="button" data-sd="4">4</button><button type="button" data-sd="5">5</button></div></div>
+    <div><p class="status" id="status" style="margin-top:0"></p></div>
+  </div>
+  <div class="code">
+    <div class="ch"><b>代码</b><span>PyTorch 写法，整段能直接跑，石廊、旧记录、考试从仓库里的 ref/offline.py 来；绿色的注释是页面上现在的数</span></div>
+    <pre id="code" aria-label="离线 DQN、BCQ、CQL 的 PyTorch 代码"></pre>
+  </div>
+</div>
+<aside class="panel">
+  <div class="cnt" id="cnt">总览</div>
+  <h2 id="st">全程总览</h2>
+  <p id="sd"></p>
+  <div class="fx" id="sf"></div>
+  <div class="side" id="w1" hidden><p class="h">刚走的几步</p><svg id="lgS" viewBox="0 0 300 150" role="img" aria-label="最近几条记录：在哪、往哪走、得几分、到了哪"></svg><p class="h">到现在为止</p><svg id="lgB" viewBox="0 0 300 104" role="img" aria-label="两拨人各有几趟到了哪"></svg></div>
+  <div class="side" id="w2" hidden><p class="h">照抄的走 50 趟，都到了哪</p><svg id="cpS" viewBox="0 0 300 154" role="img" aria-label="从两个门口出发，照抄的各到哪"></svg></div>
+  <div class="side" id="w3" hidden><p class="h">记录里的位置，挑中的方向猜几分，取最高的</p><svg id="dqS" viewBox="0 0 300 160" role="img" aria-label="猜的最高分随学习次数变化，对数轴"></svg><p id="dqN" class="cap"></p></div>
+  <div class="side" id="w4" hidden><svg id="whS" viewBox="0 0 300 190" role="img" aria-label="八个方向，附近几个人走过、猜几分、真的几分"></svg><p id="whN" class="cap"></p></div>
+  <div class="side" id="w5" hidden><svg id="bqS" viewBox="0 0 300 194" role="img" aria-label="八个方向，照抄的网络说的概率，许不许挑，猜几分"></svg><p class="h">τ 拧到不同位置，几成到东塔（20 组平均；实线西门，虚线南码头）</p><svg id="bqK" viewBox="0 0 300 150" role="img" aria-label="τ 和到东塔的比例"></svg></div>
+  <div class="side" id="w6" hidden><p class="h">记录里的位置，挑中的方向猜几分，取最高的</p><svg id="cqS" viewBox="0 0 300 160" role="img" aria-label="CQL 和离线 DQN 猜的最高分随学习次数变化，对数轴"></svg><p class="h">α 拧到不同位置，几成到东塔（20 组平均；实线西门，虚线南码头）</p><svg id="cqK" viewBox="0 0 300 150" role="img" aria-label="α 和到东塔的比例"></svg></div>
+  <div class="side" id="w7" hidden><p class="h">各走 50 趟，几成到东塔（20 组随机数平均）</p><svg id="rcS" viewBox="0 0 300 138" role="img" aria-label="四种学法从两个门口出发到东塔的比例"></svg><p class="h">换几种旧记录，从西门几成到东塔</p><svg id="rcT" viewBox="0 0 300 126" role="img" aria-label="四种旧记录下四种学法到东塔的比例"></svg></div>
+  <div class="side" id="w8" hidden><svg id="frS" viewBox="0 0 300 60" role="img" aria-label="试过的几种设定和成绩"></svg><p id="frN" class="cap"></p></div>
+  <p class="fw" id="fw"></p>
+</aside>
+</div></section>
+
+<section class="band flow"><div class="in">
+<div class="cols2">
+<div>
+  <h2>四个小实验</h2>
+  <ol class="tries">
+    <li><span><b>全是高手的记录，DQN 照样掉下去</b>100 趟，个个从西门稳稳走到东塔。照抄 100% 走得到；离线 DQN 还是一趟也走不到，记录再好也救不了它。BCQ 88%，CQL 97%，都没超过照抄：记录本来就好，照抄就够了。换成从南码头出发，四种都不行，那里没有一条记录。</span><button type="button" data-try="x">设好这个场景</button></li>
+    <li><span><b>记录只有 20 趟</b>每拨人只留 10 趟，500 步左右。20 组随机数平均，从西门出发，CQL 还有 96%，BCQ 掉到 75%：它要先把照抄的那张网络学好，记录一少，划线就划不准。</span><button type="button" data-try="few">设好这个场景</button></li>
+    <li><span><b>α 拧到 10：又变回照抄</b>那一项太重，网络光顾着猜那拨人往哪走，路口上又跟着人多的去了北亭：从西门出发到东塔的只剩 7%（α = 0.3 是 100%）。反过来，α = 0.01 几乎没压住，97% 走不到。</span><button type="button" data-try="al">设好这个场景</button></li>
+    <li><span><b>全是乱走的记录</b>200 趟，每一步都随便迈（只是不往外迈），走到过东塔的平均 25 趟。照抄学到的也是乱走，0%。CQL 从南码头出发有 98% 到东塔，从西门 63%，剩下的在原地打转，120 步没走完。BCQ 是 76% 和 55%。</span><button type="button" data-try="r">设好这个场景</button></li>
+  </ol>
+  <p class="note">几成到东塔都是 20 组随机数的平均，由 Python 参考实现跑出来，每组从两个门口各走 50 趟；页面上现场学的和它一样。学习率、多久算一次目标，是先拿 8 组随机数试了几种挑的，α 和 τ 是从面板里那两条曲线上挑的，真的离线场景里没法这么挑，因为不许试。BCQ 不如 CQL 稳：20 组里有一组只有 2% 到东塔，照抄的那张网络在东塔前的拐角学歪了，把往外走也放了行。网络看到的位置写成了 6 个数，只给两个数的话，近处分不清，BCQ 掉到 28%，CQL 掉到 51%。记录里一次都没掉下去，是特意这么设的；可就算让那两拨人冒失一点，100 趟里掉下去 37 趟，离线 DQN 还是一趟都到不了，CQL 还是接近 100%。</p>
+</div>
+<div>
+  <h2>这些零件从哪来</h2>
+  <div class="parts">
+    <div><b>回放池和影子网络</b><span>第7层的 DQN 原样搬来，只是池子不再往里放新东西。</span></div>
+    <div><b>离策略</b><span>第5层说过，Q-learning 能拿别人的经历来学。学得动，不等于没见过的动作也猜得准。</span></div>
+    <div><b>照抄</b><span>支线 模仿学习的第一招。BCQ 拿它来划掉方向，CQL 把它的损失加进来。</span></div>
+    <div><b>第10层的旧数据</b><span>TRPO 只许新策略离旧策略一小步，怕的也是旧数据里没有的动作。</span></div>
+  </div>
+  <h2 style="margin-top:36px">后来怎么做</h2>
+  <div class="parts">
+    <div><b>2018 年 BCQ</b><span>原版的动作是连续的，拿一个生成网络编出“像记录里的”动作再挑；这里用的是第二年出的离散版，拿概率划线。</span></div>
+    <div><b>2020 年 CQL</b><span>就是第 6 步。论文证明了 α 够大的时候，这样学出来的值平均不会高过真的。</span></div>
+    <div><b>2021 年 IQL</b><span>更干脆：算目标的时候只用记录里走过的动作，从头到尾不问没见过的。</span></div>
+    <div><b>2021 年 TD3+BC</b><span>在支线 DDPG 讲过的 TD3 上，Actor 的损失里加一项照抄，几行就改完了。</span></div>
+    <div><b>大模型</b><span>第13层的 DPO 也只看现成的数据，也怕没见过的回答，常见的补救是隔一阵再收一批新的。</span></div>
+  </div>
+</div>
+</div>
+<div class="route">
+  <h2>强化学习这条线</h2>
+  <p>按强化学习自己的脉络排，参照《强化学习快速入门与实战》和 3D 实验台：先一步决策，再一串决策；先价值方法，再策略方法，最后到大模型。每一层只多一两个零件。</p>
+  <div class="crs">
+    <h3>基础：从一步决策到一串决策</h3>
+    <a href="layer0-bandit.html"><b>第0层</b><span><i>多臂老虎机</i>：Q ← Q + α(r − Q)，ε-贪心，5 座岛。<em>第 05 讲。</em></span></a>
+    <a href="layer1-explore.html"><b>第1层</b><span><i>更聪明的探索：UCB 和汤普森采样</i>：不确定性加分、钟形信念和抽样，同一排岛，比谁的后悔值涨得慢。<em>第 05 讲 · 实验台「汤普森采样」。</em></span></a>
+    <a href="layer2-mdp.html"><b>第2层</b><span><i>一串决策：MDP 和回报</i>：状态、转移、折扣 γ，G = r₁ + γr₂ + γ²r₃ + …，回报取平均是价值 V(s)，一条石板走廊。<em>第 01 讲。</em></span></a>
+    <a href="layer3-dp.html"><b>第3层</b><span><i>知道规则就能算：动态规划</i>：贝尔曼方程、策略评估和改进、策略迭代、价值迭代，课程那张 3 × 4 网格。<em>第 01、04 讲。</em></span></a>
+    <a href="layer4-mc-td.html"><b>第4层</b><span><i>不知道规则就去试：蒙特卡洛和 TD</i>：走完倒着算回报 vs 走一步就自举，TD 误差 δ，偏差和方差，还是那张网格。<em>第 02、04 讲。</em></span></a>
+    <h3>价值线：从 Q 表到神经网络</h3>
+    <a href="layer5-q-sarsa.html"><b>第5层</b><span><i>边走边学怎么走：Q-learning 和 SARSA</i>：每格四根 Q 小柱，目标取下一格最大的 Q 还是下一步真正要做的那个，悬崖边学出两条路。<em>第 02 讲 · 实验台「Q-learning 石柱」。</em></span></a>
+    <a href="layer6-linear.html"><b>第6层</b><span><i>表存不下：线性近似</i>：地面变滑，位置是两个实数；32 个特征 φ(s)，Q(s, ·) = Wφ(s)，更新是外积 αδφᵀ，讲泛化和特征宽度。<em>第 02 讲。</em></span></a>
+    <a href="layer7-dqn.html"><b>第7层</b><span><i>DQN：让网络自己学特征</i>：两个数进、32 个 ReLU、四个 Q 出，反向传播一步改两层；经验回放、目标网络，拿掉目标网络 Q 值会炸；max 的高估和 Double。<em>第 02、06 讲 · 实验台「DQN 神经网络」。</em></span></a>
+    <h3>策略线：直接学策略</h3>
+    <a href="layer8-reinforce.html"><b>第8层</b><span><i>直接学概率：REINFORCE</i>：同样的 32 个特征，输出过 softmax 变成四个方向的概率；走完一局倒着算回报 G，∇log π · G 推一把，就是按回报加权的交叉熵；一局估出来的坡度有多抖。<em>第 07 讲。</em></span></a>
+    <a href="layer9-actor-critic.html"><b>第9层</b><span><i>请一个打分的：Actor-Critic</i>：多一行 32 个数估 V(s)，TD 误差 r + V(s′) − V(s) 就是优势，同一个优势教 Actor 和 Critic，每 32 步学一次，不用等走完；GAE 的 λ 在两头之间调，看偏差和方差。<em>第 03、08 讲。</em></span></a>
+    <a href="layer10-trpo.html"><b>第10层</b><span><i>每次只许改这么多：重要性采样和 TRPO</i>：乘上概率比 π新 / π旧，同一批 128 步能反复学，可是会学过头；用 KL 量新旧走法差多远，自然梯度挑方向，步长和回退保证不超过 δ。<em>第 09、10 讲。</em></span></a>
+    <a href="layer11-ppo.html"><b>第11层</b><span><i>改够了就停：PPO</i>：概率比改到 1 ± ε 就不再给好处，一行裁剪换掉自然梯度和来回查，同一批放心反复学；石板路上和 TRPO 比，再换成小车立杆和两张小网络。<em>第 11 讲 · 实验台「PPO 裁剪曲面」。</em></span></a>
+    <h3>大模型时代</h3>
+    <a href="layer12-rlhf.html"><b>第12层</b><span><i>照着人的喜好改：RLHF</i>：一个 3 万参数的小模型写诗，先跟着人写的学，再从“两句挑一句”学出奖励模型，最后用 PPO 一个字一步去改；奖励里扣 KL，不扣就会钻空子。<em>第 13 讲。</em></span></a>
+    <a href="layer13-dpo-grpo.html"><b>第13层</b><span><i>各省一样：DPO 和 GRPO</i>：DPO 不学奖励模型，拿标注对直接改策略；GRPO 不要 Critic，同一个上句写八句互相比；奖励能用规矩算时，奖励模型也不要了。<em>第 11、12 讲。</em></span></a>
+    <a href="summary.html"><b>汇总层</b><span><i>算法地图</i>：十四层走一遍，每一步修了上一步的什么毛病；四个念头怎么一路变样；七种学法在同一条路上一起跑；再回答几个问题挑一种。<em>全课 · 算法选型速查。</em></span></a>
+    <h3>支线：现实里的难题（可以穿插着做）</h3>
+    <a href="branch-mcts.html"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯；井字棋里看树怎么长歪，再和它下四子棋。<em>第 04 讲，接在第3层后面。</em></span></a>
+    <a href="branch-ddpg.html"><b>支线</b><span><i>连续动作：DDPG</i>：两关节机械臂，Actor 直接说使多大劲，沿着 Critic 那座山往上挪；和切成格子的 DQN、PPO 比。<em>第 15、21 讲，接在第9层后面。</em></span></a>
+    <a href="branch-imitation.html"><b>支线</b><span><i>模仿学习和逆向 RL</i>：照抄老司机，走偏一点就越错越远，DAgger 怎么治；从园丁的脚印反推他在意什么，换张地图照样会走。<em>第 14 讲，接在第7层后面。</em></span></a>
+    <p class="here"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了（这一页）。<em>第 16–18 讲，接在第7层后面。</em></span></p>
+  </div>
+</div>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="offline/offline-data.js"></script>
+<script src="nnviz/nnviz.js"></script>
+<script src="mvworld/mvworld.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const fmt=NV.fmt,tx=NV.tx,live=NV.live,par=v=>v<0?`(${tx(v)})`:tx(v);
+const int=v=>Math.round(v).toLocaleString('en-US').replace(/-/,'−');
+
+/* ---------- 悬空的石廊（和 ref/offline.py 对应，随机数用 NV.rng、NV.gauss） ---------- */
+const ROAD=[[0,3.5,12,5.5],[5,0,7,9],[0,3.5,2,7.5],[10,3.5,12,7.5]],WEST=[1,6.8],SOUTH=[6,.7],PAV=[6,8.3],TOWER=[11,6.8],MID=[6,4.5],SLIP=.15,NEAR=.6,GAM=.95;   // 四块石廊：x0, y0, x1, y1
+const MX=[],MY=[];for(let a=0;a<8;a++){MX.push(.5*Math.cos(a*Math.PI/4));MY.push(.5*Math.sin(a*Math.PI/4))}   // 8 个方向，每步 0.5
+const WAYS={w:[WEST,[1,4.5],MID,PAV],s:[SOUTH,MID,[11,4.5],TOWER],x:[WEST,[1,4.5],[11,4.5],TOWER]};
+const on=(x,y)=>ROAD.some(r=>x>=r[0]&&x<=r[2]&&y>=r[1]&&y<=r[3]);
+/* 走一步：到了哪、得几分、完了没有、怎么完的（t 东塔，p 北亭，f 掉下去） */
+function goStep(s,a,r){const x=s[0]+MX[a]+(r()*2-1)*SLIP,y=s[1]+MY[a]+(r()*2-1)*SLIP;if(!on(x,y))return [[x,y],0,1,'f'];if(Math.hypot(x-TOWER[0],y-TOWER[1])<NEAR)return [[x,y],10,1,'t'];if(Math.hypot(x-PAV[0],y-PAV[1])<NEAR)return [[x,y],0,1,'p'];return [[x,y],0,0,'']}
+const see=s=>{const u=s[0]-6,v=s[1]-4.5;return [u/6,v/4.5,Math.sin(Math.PI*u/2),Math.cos(Math.PI*u/2),Math.sin(Math.PI*v/2),Math.cos(Math.PI*v/2)]};   // 网络看到的 6 个数
+/* 旧记录：朝下一个路口走，方向晃一晃，落脚的地方离边至少 0.35；kind 是 r 的乱走，最多 50 步 */
+const safe=(s,a)=>{const x=s[0]+MX[a],y=s[1]+MY[a],m=.35;return on(x-m,y-m)&&on(x+m,y-m)&&on(x-m,y+m)&&on(x+m,y+m)},jitter=(c,r)=>{const x=c[0]+r()-.5;return [x,c[1]+r()-.5]};
+function walkTrip(kind,r){const D=[],W=WAYS[kind];let s,k=1;if(kind==='r'){for(;;){const x=r()*12,y=r()*9;s=[x,y];if(on(x-.35,y-.35)&&on(x+.35,y+.35)&&on(x-.35,y+.35)&&on(x+.35,y-.35))break}}else s=jitter(W[0],r);
+  for(let t=0;t<(kind==='r'?50:120);t++){let a;if(kind==='r'){do a=Math.floor(r()*8);while(!safe(s,a))}else{while(k<W.length-1&&Math.hypot(s[0]-W[k][0],s[1]-W[k][1])<.7)k++;const h=Math.atan2(W[k][1]-s[1],W[k][0]-s[0]);for(let q=0;;q++){a=Math.floor((h+(.6+.12*q)*NV.gauss(r))/(Math.PI/4)+.5);a=((a%8)+8)%8;if(safe(s,a))break}}
+    const [n,g,done,end]=goStep(s,a,r);D.push({s,a,g,n,done,end});s=n;if(done)break}return D}
+const KINDS={two:[100,'ws'],few:[20,'ws'],x:[100,'x'],r:[200,'r']};   // 几种旧记录：几趟、哪几拨人
+const records=(n,seed,ks)=>{const r=NV.rng(seed+500);return Array.from({length:n},(_,i)=>walkTrip(ks[i%ks.length],r))};
+/* 固定的池子：所有步子摊平，看到的数先算好 */
+function newPool(T){const D=T.flat(),n=D.length,X=new Float64Array(n*6),X2=new Float64Array(n*6);D.forEach((d,i)=>{X.set(see(d.s),i*6);X2.set(see(d.n),i*6)});return {T,D,n,X,X2}}
+
+/* ---------- 小网络：全连接、ReLU；反向传播和 Adam 都是手写的 ---------- */
+class Net{
+  constructor(sz,out,r){this.sz=sz;this.out=out;this.W=[];this.b=[];for(let l=0;l<sz.length-1;l++){const n=sz[l],m=sz[l+1],w=new Float64Array(n*m),s=l===sz.length-2?.1/Math.sqrt(n):Math.sqrt(2/n);for(let i=0;i<w.length;i++)w[i]=r?NV.gauss(r)*s:0;this.W.push(w);this.b.push(new Float64Array(m))}}
+  copy(){const c=new Net(this.sz,this.out);this.W.forEach((w,l)=>c.W[l].set(w));this.b.forEach((w,l)=>c.b[l].set(w));return c}
+  run(X,B=1){this.H=[X];let h=X;const K=this.W.length;for(let l=0;l<K;l++){const n=this.sz[l],m=this.sz[l+1],w=this.W[l],b=this.b[l],o=new Float64Array(B*m),L=l===K-1;for(let k=0;k<B;k++){const kn=k*n,km=k*m;for(let j=0;j<m;j++){let s=b[j],q=j*n,x=kn;for(let i=0;i<n;i++)s+=w[q++]*h[x++];o[km+j]=L?(this.out?Math.tanh(s):s):s>0?s:0}}this.H.push(o);h=o}return h}
+  /* G 是损失对输出的导数；返回每层的梯度，needX 时还返回对输入的导数 */
+  back(G,B,needX,needW=true){let g=G;const gW=[],gb=[];for(let l=this.W.length-1;l>=0;l--){const n=this.sz[l],m=this.sz[l+1],w=this.W[l],o=this.H[l+1],x=this.H[l],L=l===this.W.length-1,P=l>0||needX,p=P?new Float64Array(B*n):null,a=needW?new Float64Array(n*m):null,c=needW?new Float64Array(m):null;
+    for(let k=0;k<B;k++){const kn=k*n;for(let j=0;j<m;j++){const z=o[k*m+j];let e=g[k*m+j];if(L){if(this.out)e*=1-z*z}else if(z<=0)continue;if(!e)continue;const q=j*n;if(needW){c[j]+=e;for(let i=0;i<n;i++)a[q+i]+=e*x[kn+i]}if(P)for(let i=0;i<n;i++)p[kn+i]+=e*w[q+i]}}
+    if(needW){gW[l]=a;gb[l]=c}g=p}return {gx:g,gW,gb}}
+}
+class Adam{
+  constructor(net,lr){this.net=net;this.lr=lr;this.t=0;this.m=[...net.W,...net.b].map(w=>new Float64Array(w.length));this.v=this.m.map(w=>new Float64Array(w.length))}
+  step(g){this.t++;const G=[...g.gW,...g.gb],c1=1-Math.pow(.9,this.t),c2=1-Math.pow(.999,this.t);[...this.net.W,...this.net.b].forEach((p,q)=>{const d=G[q],m=this.m[q],v=this.v[q];for(let i=0;i<p.length;i++){m[i]=.9*m[i]+.1*d[i];v[i]=.999*v[i]+.001*d[i]*d[i];p[i]-=this.lr*m[i]/c1/(Math.sqrt(v[i]/c2)+1e-8)}})}
+}
+
+/* ---------- 四种学法 ---------- */
+const ITS=4000,BAT=64,SYNC=100,CITS=2000;
+const soft8=(z,o=0)=>{let m=-Infinity,t=0;for(let a=0;a<8;a++)if(z[o+a]>m)m=z[o+a];const p=[];for(let a=0;a<8;a++){p.push(Math.exp(z[o+a]-m));t+=p[a]}return p.map(v=>v/t)};
+/* 照抄：看到这个位置，那拨人会往哪走，交叉熵 */
+const newCopy=(P,seed)=>{const r=NV.rng(seed+700),N=new Net([6,64,64,8],0,r);return {P,r,N,op:new Adam(N,.003),k:0,its:CITS,way:'copy'}};
+const drawBatch=J=>{const x=new Float64Array(BAT*6),I=[];for(let b=0;b<BAT;b++){const i=Math.floor(J.r()*J.P.n);I.push(i);x.set(J.P.X.subarray(i*6,i*6+6),b*6)}J.I=I;return x};
+function copyStep(J){J.op.lr=.003*(1-J.k/J.its);const z=J.N.run(drawBatch(J),BAT),G=new Float64Array(BAT*8);for(let b=0;b<BAT;b++){const p=soft8(z,b*8),a=J.P.D[J.I[b]].a;for(let c=0;c<8;c++)G[b*8+c]=(p[c]-(c===a?1:0))/BAT}J.op.step(J.N.back(G,BAT,false));J.k++}
+/* BCQ：照抄的网络觉得有人会走的方向，才许挑 */
+const allow=(z,o,tau)=>{const p=soft8(z,o),m=Math.max(...p);return p.map(v=>v>=tau*m)};
+/* 学 Q：给 G 和 tau 是 BCQ，给 alpha 是 CQL，都不给是离线 DQN */
+function newQ(P,seed,{G=null,tau=0,alpha=0}={}){const r=NV.rng(seed),N=new Net([6,64,64,8],0,r);let ok=null;if(tau){const z=G.run(P.X2,P.n);ok=P.D.map((_,i)=>allow(z,i*8,tau))}return {P,r,N,G,tau,alpha,ok,op:new Adam(N,.003),k:0,its:ITS,way:tau?'bcq':alpha?'cql':'dqn',Y:new Float64Array(P.n)}}
+function targets(J){const q=J.N.run(J.P.X2,J.P.n);J.P.D.forEach((d,i)=>{let v=0;if(!d.done){v=-Infinity;for(let a=0;a<8;a++)if((!J.ok||J.ok[i][a])&&q[i*8+a]>v)v=q[i*8+a]}J.Y[i]=d.g+GAM*v})}
+function qStep(J){if(J.k%SYNC===0)targets(J);J.op.lr=.003*(1-J.k/J.its);const q=J.N.run(drawBatch(J),BAT),G=new Float64Array(BAT*8);for(let b=0;b<BAT;b++){const i=J.I[b],a=J.P.D[i].a,o=b*8;G[o+a]=q[o+a]-J.Y[i];if(J.alpha){const p=soft8(q,o);for(let c=0;c<8;c++)G[o+c]+=J.alpha*(p[c]-(c===a?1:0))}for(let c=0;c<8;c++)G[o+c]/=BAT}J.op.step(J.N.back(G,BAT,false));J.k++}
+const jobStep=J=>J.way==='copy'?copyStep(J):qStep(J),runJob=J=>{while(J.k<J.its)jobStep(J);return J.N};
+/* 照着学出来的走：挑最大的；BCQ 只在许挑的里面挑 */
+const choose=(N,G,tau,s)=>{const x=Float64Array.from(see(s)),q=N.run(x),ok=tau?allow(G.run(x),0,tau):null;let b=-1;for(let a=0;a<8;a++)if((!ok||ok[a])&&(b<0||q[a]>q[b]))b=a;return b};
+function ride(pi,s,r,T=120){const path=[s];for(let t=0;t<T;t++){const a=pi(s),[n,g,done,end]=goStep(s,a,r);s=n;path.push(s);if(done)return {path,end,t,g:g*Math.pow(GAM,t)}}return {path,end:'l',t:T,g:0}}
+/* 从同一个门口走 50 趟：几趟到东塔、北亭、掉下去、没走完 */
+function exam(pi,start,n=50){const r=NV.rng(77),c={t:0,p:0,f:0,l:0,g:0};for(let i=0;i<n;i++){const e=ride(pi,jitter(start,r),r);c[e.end]++;c.g+=e.g/n}return c}
+/* 尺子：知道规则的话，每个方向真的值几分（第3层的价值迭代，格子 0.1，滑动取 3 × 3 个点） */
+let TRUE=null;const NXG=121,NYG=91;
+function truth(){if(TRUE)return TRUE;const M=NXG*NYG,cell=[],plan=[];for(let j=0;j<NYG;j++)for(let i=0;i<NXG;i++)if(on(i/10,j/10))cell.push(j*NXG+i);
+  for(let a=0;a<8;a++)for(const u of [-.1,0,.1])for(const v of [-.1,0,.1])for(const c of cell){const x=(c%NXG)/10+MX[a]+u,y=Math.floor(c/NXG)/10+MY[a]+v;if(!on(x,y))continue;const T=Math.hypot(x-TOWER[0],y-TOWER[1])<NEAR,F=Math.hypot(x-PAV[0],y-PAV[1])<NEAR;if(F&&!T)continue;const i=Math.max(0,Math.min(NXG-2,Math.floor(x*10))),j=Math.max(0,Math.min(NYG-2,Math.floor(y*10)));plan.push([a*M+c,T?-1:j*NXG+i,x*10-i,y*10-j])}
+  const n=plan.length,A=new Int32Array(n),B=new Int32Array(n),W=[0,1,2,3].map(()=>new Float64Array(n));plan.forEach(([a,b,p,q],k)=>{A[k]=a;B[k]=b;W[0][k]=(1-q)*(1-p);W[1][k]=(1-q)*p;W[2][k]=q*(1-p);W[3][k]=q*p});
+  const Q=new Float64Array(8*M),V=new Float64Array(M);for(let w=0;w<80;w++){Q.fill(0);for(let k=0;k<n;k++){const b=B[k];Q[A[k]]+=(b<0?10:GAM*(W[0][k]*V[b]+W[1][k]*V[b+1]+W[2][k]*V[b+NXG]+W[3][k]*V[b+NXG+1]))/9}for(const c of cell){let m=0;for(let a=0;a<8;a++)m=Math.max(m,Q[a*M+c]);V[c]=m}}
+  return TRUE=Q}
+const trueQ=s=>{const Q=truth(),c=Math.round(s[1]*10)*NXG+Math.round(s[0]*10);return [0,1,2,3,4,5,6,7].map(a=>Q[a*NXG*NYG+c])};
+/* 在这附近（0.4 以内）有几个人往每个方向走过 */
+const countAt=(P,s)=>{const c=Array(8).fill(0);for(const d of P.D)if(Math.hypot(d.s[0]-s[0],d.s[1]-s[1])<.4)c[d.a]++;return c};
+/* ---------- 步骤 ---------- */
+let cur=0,S=null,timers=[],quiet=false,HOLD=false;
+const int0=v=>Math.round(v).toLocaleString('en-US'),STA={"main":{"copy":{"w":{"t":0.022,"p":0.978,"f":0.0,"l":0.0},"s":{"t":0.944,"p":0.055,"f":0.001,"l":0.0}},"dqn":{"w":{"t":0.0,"p":0.0,"f":0.949,"l":0.051},"s":{"t":0.0,"p":0.0,"f":0.875,"l":0.125},"lo":16.1,"hi":287.0,"fresh":0.36},"bcq":{"w":{"t":0.939,"p":0.008,"f":0.053,"l":0.0},"s":{"t":0.944,"p":0.0,"f":0.056,"l":0.0},"lo":10.1,"hi":14.6,"fresh":0.0},"cql":{"w":{"t":0.997,"p":0.0,"f":0.003,"l":0.0},"s":{"t":1.0,"p":0.0,"f":0.0,"l":0.0},"lo":10.2,"hi":10.5,"fresh":0.0}},"tau":[{"x":0,"w":0.0,"s":0.0},{"x":0.01,"w":0.0,"s":0.041},{"x":0.03,"w":0.164,"s":0.109},{"x":0.1,"w":0.823,"s":0.704},{"x":0.2,"w":0.876,"s":0.849},{"x":0.3,"w":0.939,"s":0.944},{"x":0.5,"w":0.731,"s":0.963},{"x":0.7,"w":0.299,"s":0.997},{"x":1,"w":0.022,"s":0.944}],"alpha":[{"x":0.01,"w":0.034,"s":0.056},{"x":0.03,"w":0.556,"s":0.564},{"x":0.1,"w":0.997,"s":0.997},{"x":0.3,"w":0.997,"s":1.0},{"x":1,"w":0.992,"s":1.0},{"x":3,"w":0.481,"s":0.998},{"x":10,"w":0.074,"s":0.973},{"x":30,"w":0.056,"s":0.953}],"data":{"two":{"copy":[0.022,0.944],"dqn":[0.0,0.0],"bcq":[0.939,0.944],"cql":[0.997,1.0]},"few":{"copy":[0.108,0.858],"dqn":[0.0,0.0],"bcq":[0.746,0.955],"cql":[0.962,0.985]},"x":{"copy":[1.0,0.035],"dqn":[0.0,0.0],"bcq":[0.875,0.061],"cql":[0.967,0.071]},"r":{"copy":[0.0,0.0],"dqn":[0.0,0.0],"bcq":[0.551,0.755],"cql":[0.632,0.982]}}};   // 20 组随机数的统计
+const WAYN=['照抄','离线 DQN','BCQ','CQL'],WCOL=['#38BDF8','#F97316','#A78BFA','#00F2A9'],WID=['copy','dqn','bcq','cql'],ARR=['→','↗','↑','↖','←','↙','↓','↘'],ENDN={t:'到东塔',p:'到北亭',f:'掉下去',l:'没走完'};
+const KN={two:'两拨人，100 趟',few:'两拨人，20 趟',x:'高手，100 趟',r:'乱走，200 趟'};
+let SEED=1,KIND='two',TAU=.3,ALPHA=.3,START='w',FREE='cql';       // 随机数；哪种旧记录；两个旋钮；从哪个门口出发；最后一步选的学法
+let POOL=null,JOB=null,RUNS=[],AUTO=0,NG=0,TRIP=null,SPOT=[5.4,4.75],HIST=[];   // 旧记录；正在学的网络；正在走的球；放到第几趟；圈住的位置；试过的几种
+const E={},NETS={},POOLS={};
+const st=()=>STEPS[cur],kind=()=>st().kind;
+const fill=(n,b)=>{const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);const a=new Float64Array(u.buffer);let k=0;[...n.W,...n.b].forEach(w=>{w.set(a.subarray(k,k+w.length));k+=w.length});return n};
+const setPool=()=>{const id=KIND+'/'+SEED;if(!POOLS[id]){const [n,ks]=KINDS[KIND];POOLS[id]=newPool(records(n,SEED,ks));POOLS[id].id=id}POOL=POOLS[id]};
+/* 学好的网络按“记录 / 随机数 / 学法 / 旋钮”存着；两拨人、随机数 1 的四份是事先算好的 */
+const keyOf=w=>KIND+'/'+SEED+'/'+w+(w==='bcq'?TAU:w==='cql'?ALPHA:'');
+function netOf(w){const k=keyOf(w);if(!NETS[k]&&OFF_DATA.nets[k])NETS[k]={way:w,N:fill(new Net([6,64,64,8],0),OFF_DATA.nets[k]),tau:w==='bcq'?TAU:0,alpha:w==='cql'?ALPHA:0,cv:OFF_DATA.curves[k]||[],k:w==='copy'?CITS:ITS};const c=NETS[k];if(c&&w==='bcq'&&!c.G)c.G=netOf('copy').N;return c}
+const wayNow=()=>({all:'cql',log:null,copy:'copy',dqn:'dqn',why:'dqn',bcq:'bcq',cql:'cql',race:null,free:FREE}[kind()]);
+/* 现在画面上看的是哪张网络：正在学的优先 */
+const now=()=>{const w=wayNow();if(!w)return null;if(JOB)return JOB;return netOf(w)};
+const piOf=c=>s=>choose(c.N,c.G,c.way==='bcq'?c.tau:0,s);
+/* 石廊切成 0.5 × 0.5 的石板 */
+const TILES=[];for(let j=0;j<18;j++)for(let i=0;i<24;i++){const x=(i+.5)/2,y=(j+.5)/2;if(on(x,y))TILES.push([x,y])}
+const NT=TILES.length,TX=new Float64Array(NT*6);TILES.forEach((t,i)=>TX.set(see(t),i*6));
+const tileCount=i=>POOL.D.filter(d=>Math.abs(d.s[0]-TILES[i][0])<=.25&&Math.abs(d.s[1]-TILES[i][1])<=.25).length;
+function tileLook(c){const q=c.N.run(TX,NT),z=c.way==='bcq'&&c.tau?c.G.run(TX,NT):null,v=[],a=[];for(let i=0;i<NT;i++){const p=c.way==='copy'?soft8(q,i*8):q.subarray(i*8,i*8+8),ok=z?allow(z,i*8,c.tau):null;let b=-1;for(let k=0;k<8;k++)if((!ok||ok[k])&&(b<0||p[k]>p[b]))b=k;v.push(p[b]);a.push(b)}return {v,a}}
+/* 圈住的位置，往八个方向：几个人走过、照抄的网络说多大概率、猜几分、真的几分、许不许挑、挑中没有 */
+function spotLook(){const c=now(),x=Float64Array.from(see(SPOT)),q=c.N.run(x),n=countAt(POOL,SPOT),G=c.way==='copy'?c.N:c.G,p=G?soft8(G.run(x)):null,ok=c.way==='bcq'&&c.tau?allow(G.run(x),0,c.tau):null,t=trueQ(SPOT),b=choose(c.N,c.G,c.way==='bcq'?c.tau:0,SPOT);return ARR.map((_,a)=>({n:n[a],p:p?p[a]:0,q:c.way==='copy'?0:q[a],t:t[a],no:!!ok&&!ok[a],pick:a===b}))}
+/* 从旧记录里拿 8 条：走完一步后八个方向各猜几分；CQL 那一步看的是 α 那一项往哪推 */
+function batchRows(){const id=POOL.id;if(E.bid!==id){E.bid=id;const r=NV.rng(12);E.br=[];while(E.br.length<8){const d=POOL.D[Math.floor(r()*POOL.n)];if(!d.done)E.br.push({d,n:countAt(POOL,d.n)})}}return E.br}
+function batchLook(){const c=now(),k=kind();return batchRows().map(({d,n})=>{const x=Float64Array.from(see(k==='cql'?d.s:d.n)),q=c.N.run(x);if(k==='cql'){const p=soft8(q);return p.map((v,a)=>({v:-(v-(a===d.a?1:0)),sc:1,n:1}))}const ok=c.way==='bcq'&&c.tau?allow(c.G.run(x),0,c.tau):null,b=choose(c.N,c.G,c.way==='bcq'?c.tau:0,d.n),V=[...q].filter((_,a)=>!ok||ok[a]),lo=Math.min(...V),hi=Math.max(...V);return ARR.map((_,a)=>({v:q[a],sc:10,u:hi>lo?(q[a]-lo)/(hi-lo):1,n:n[a],no:!!ok&&!ok[a],pick:a===b}))})}
+/* 算目标的时候，挑中的方向附近没人走过的占几成 */
+function freshOf(c){if(c.fresh!==undefined&&!JOB)return c.fresh;const q=c.N.run(POOL.X2,POOL.n);let m=0,f=0;POOL.D.forEach((d,i)=>{if(d.done||i%3)return;const ok=c.way==='bcq'&&c.tau?allow(c.G.run(POOL.X2.slice(i*6,i*6+6)),0,c.tau):null;let b=-1;for(let a=0;a<8;a++)if((!ok||ok[a])&&(b<0||q[i*8+a]>q[i*8+b]))b=a;m++;if(!countAt(POOL,d.n)[b])f++});return c.fresh=f/m}
+/* 记录里的每个位置，挑中的那个方向猜几分，取最高 */
+function topOf(c){const q=c.N.run(POOL.X,POOL.n),z=c.way==='bcq'&&c.tau?(c.okX||(c.okX=(()=>{const g=c.G.run(POOL.X,POOL.n);return POOL.D.map((_,i)=>allow(g,i*8,c.tau))})())):null;let m=-Infinity;for(let i=0;i<POOL.n;i++)for(let a=0;a<8;a++)if((!z||z[i][a])&&q[i*8+a]>m)m=q[i*8+a];return m}
+const resOf=c=>c.res||(c.res={w:exam(piOf(c),WEST),s:exam(piOf(c),SOUTH)});
+const guessAt=(c,p)=>{const x=Float64Array.from(see(p)),q=c.N.run(x),b=choose(c.N,c.G,c.way==='bcq'?c.tau:0,p);return q[b]};
+
+const STEPS=[
+{t:'全程总览',on:['road'],fo:['road'],kind:'all',
+ d:'前面的方法都能边走边试，猜错了，走一遍就知道。可是看病、开车、调电厂，不能拿真的去试错，手里只有一堆以前的记录。这一页就在这种条件下学：石廊上走过两拨人，蓝线的从西门去北亭，白线的从南码头去东塔，只有东塔有分。没有人从西门走到过东塔。只看这些旧记录，不许再走一步，能不能学会这条没人走过的路？',
+ f:()=>['\\text{离线：只有 }D=\\{(s,a,r,s\')\\}\\text{，不许再试}'],
+ fw:'绿球走的就是最后学出来的路。先看记录里有什么，再看直接套用第7层的 DQN 会出什么事。'},
+{t:'手里只有旧记录',on:['road'],fo:['road'],kind:'log',
+ d:'石廊宽 2，悬在空中。每一步朝八个方向之一走 0.5，地面有点滑。走到东塔得 10 分，走到北亭、掉下去都是 0 分，一趟就结束。两拨人各走了 50 趟，每一步都记下来：在哪、往哪走、得几分、到了哪。他们都很小心，离边远远的，所以记录里没有一次掉下去。边上有多危险，记录里一个字也没提。',
+ f:()=>['D=\\{(s,a,r,s\')\\}_{1}^{N}'+(POOL?`,\\quad N=${int0(POOL.n)}`:'')],
+ fw:'这就是第7层的回放池，只是从此不再往里放新东西。'},
+{t:'照抄：没人走过的路，抄不出来',on:['road','rose'],fo:['low'],kind:'copy',
+ d:'最省事的办法是照抄（支线 模仿学习）：看到一个位置，猜那拨人会往哪走，挑概率最大的方向。从南码头出发，多半能到东塔。从西门出发，走到路口，站在这里的多半是要去北亭的人，跟着他们就上了北亭，0 分。照抄只看别人怎么走，不看走到哪里有分。',
+ f:()=>['G(a\\mid s)\\approx\\text{那拨人在 }s\\text{ 往 }a\\text{ 走的概率}'],
+ fw:'要用上“东塔有 10 分”这件事，得学 Q。分能从东塔一步步传回路口，再传回西门，这样两拨人的路就能接起来。'},
+{t:'直接套用 DQN：分猜上了天',on:['road'],fo:['high'],kind:'dqn',
+ d:'把第7层的 DQN 原样搬来，池子换成旧记录，一条也不加。石板上的柱子是它给每个位置猜的分，箭头是它挑的方向。这里最多只能得 10 分，也就是那圈白线的高度。学着学着，柱子冲过了白线，越冲越高，箭头也开始指向悬崖外面，变成橙色。放个球上去走，一步步走到边上，掉下去了。',
+ f:()=>{const c=now();return ['y=r+\\gamma\\max_{a\'}Q\'(s\',a\')',...(c&&c.k>=SYNC?[`\\text{猜的最高分}=${live(topOf(c),1)}\\quad\\text{（满分 }10\\text{）}`]:[])]},
+ fw:'程序没写错，记录里也没有一个假数据。那多出来的分是从哪来的？'},
+{t:'多出来的分从哪来',on:['road','rose','slab'],fo:['low'],kind:'why',
+ d:'白圈里是球掉下去之前站的地方。圆台上是它往八个方向各猜几分：橙色的方向，附近没有一个人走过，网络只能瞎猜，有高有低。偏偏算目标的时候要取最大，挑中的常常就是猜高了的那个。能试的话，走过去掉一次，就知道猜错了；现在不许试，错的分当成真的，一步步往前传，每传一轮又挑一次最大的，越滚越高，连走过的方向也被带着虚高。左边是 8 条旧记录，看挑中的格子有几个是橙的。',
+ f:()=>{const c=now();return ['\\max_{a\'}\\text{ 专挑猜高了的，哪怕没人走过}',...(c?[`\\text{挑中没人走过的：}${live(freshOf(c)*100,0)}\\%`]:[])]},
+ fw:'第7层说过取最大会偏高。那时多攒几条新数据就能压下去，现在压不下去，得另想办法：要么不许挑，要么把分压低。'},
+{t:'BCQ：没人走过的，不许挑',on:['road','rose','slab'],fo:['low'],kind:'bcq',
+ d:'第一种办法是限制动作。先请出第 2 步那张照抄的网络，它知道在每个位置，人们会往哪走。一个方向的概率要是不到最大那个的 τ 倍，就划掉，不许挑；算目标时不许，真走的时候也不许。圆台上打叉的就是划掉的，剩下的方向里挑分最高的。分不再乱涨，从西门出发，走到路口，它转向了东塔。',
+ f:()=>['y=r+\\gamma\\max_{a\':\\;G(a\'|s\')\\ge\\tau\\max G}Q\'(s\',a\')',`\\tau=${live(TAU,2)}`],
+ fw:'τ = 0 就是什么都许挑，回到上一步的 DQN；τ = 1 就是只许挑最多人走的那个，回到照抄。好的 τ 在中间。'},
+{t:'CQL：没人走过的，把分压低',on:['road','rose','slab'],fo:['low'],kind:'cql',
+ d:'第二种办法不划掉谁，改的是分。DQN 的损失后面多加一项：八个方向一起往下压，谁猜得高谁被压得狠，只有记录里真的走过的那个往上抬。左边方桌上就是这一推一抬。没人走过的方向一直被压着，抬不起头，取最大也就轮不到它。只要在算 y 那一步之外加一行，不用另外养一张网络。',
+ f:()=>['L=\\tfrac12\\big(Q(s,a)-y\\big)^2+\\alpha\\,C','C=\\log\\sum_{b}e^{Q(s,b)}-Q(s,a)',`\\alpha=${live(ALPHA,2)}`],
+ fw:'后面那一项其实就是照抄的损失：把 Q 当成 softmax 的打分，猜那个人往哪走，交叉熵一模一样。所以 α 很大也会变回照抄。'},
+{t:'四个一起从西门走',on:['road'],fo:['road'],kind:'race',
+ d:'四个球从同一个地方出发。蓝的照抄，多半上了北亭；橙的是离线 DQN，掉下去；紫的 BCQ 和绿的 CQL 走到东塔。前半段是第一拨人走过的，后半段是第二拨人走过的，中间那个拐弯，没有哪一个人从头到尾走过，是靠分接起来的。照抄做不到这一点，它只会跟着人多的走。',
+ f:()=>['10\\,\\to\\,Q(\\text{东塔边})\\,\\to\\,Q(\\text{路口})\\,\\to\\,Q(\\text{西门})','Q(s)\\leftarrow 0.95\\,Q(s\')'],
+ fw:'两个旋钮都是一头连着 DQN，一头连着照抄：信自己猜的分，还是信别人走过的路。'},
+{t:'换一堆记录试试',on:['road'],fo:['high'],kind:'free',
+ d:'旧记录、学法、旋钮都可以换，按“开始学”，十秒左右学完，自动从两个门口各走 50 趟。可以先猜再试：全是高手的记录，该用哪一种？记录只剩 20 趟呢？全是乱走的呢？点石板可以让球从那里出发。',
+ f:()=>FREE==='bcq'?['G(a|s)\\ge\\tau\\max_b G(b|s)',`\\tau=${live(TAU,2)}`]:FREE==='cql'?['L=\\tfrac12(Q-y)^2+\\alpha\\,(\\log\\sum e^{Q}-Q)',`\\alpha=${live(ALPHA,2)}`]:FREE==='dqn'?['y=r+\\gamma\\max_{a\'}Q\'(s\',a\')']:['\\min\\;-\\log G(a\\mid s)'],
+ fw:'强化学习这条线到这里全部走完。第13层的 DPO 也是只看现成的数据，也有同样的毛病：没见过的回答，分是瞎猜的。'}
+];
+const onAt=(g,i)=>STEPS[i].on.includes(g);
+/* ---------- 面板里的图 ---------- */
+const press=(sel,f)=>$$(sel).forEach(e=>{const on=f(e);e.classList.toggle('on',on);e.setAttribute('aria-pressed',on)});
+const BL='#38BDF8',OR='#F97316',MT='#00F2A9',GY='#94A3B8',PU='#A78BFA',IW='#E2E8F0',pct=v=>Math.round(v*100)+'%';
+const put=(id,H,h)=>{const e=$(id);e.setAttribute('viewBox',`0 0 300 ${H}`);e.innerHTML=h};
+const T=(x,y,t,o={})=>`<text x="${x}" y="${y}" fill="${o.c||GY}" ${o.a?`text-anchor="${o.a}"`:''} style="font-size:${o.s||12}px;${o.b?'font-weight:600':''}">${t}</text>`;
+function lines(id,H,series,o){
+  const X0=36,X1=o.x1||292,Y0=H-22,Y1=12,x=t=>X0+(t-o.t0)/(o.t1-o.t0||1)*(X1-X0),y=v=>Y0-(Math.max(o.lo,Math.min(o.hi,v))-o.lo)/(o.hi-o.lo||1)*(Y0-Y1);
+  let h=(o.ticks||[o.lo,o.hi]).map(v=>`<line x1="${X0}" x2="${X1}" y1="${y(v)}" y2="${y(v)}" stroke="#1E293B"/>`+T(X0-5,y(v)+4,o.f(v),{a:'end',s:11,c:'#64748B'})).join('')+(o.xt||[]).map(([t,s])=>T(x(t),H-6,s,{a:t===o.t1?'end':t===o.t0?'start':'middle',s:11,c:'#64748B'})).join('')+(o.pre?o.pre(x,y):'');
+  series.forEach(s=>{if(s.p.length>1)h+=`<polyline points="${s.p.map(([t,v])=>x(t).toFixed(1)+','+y(v).toFixed(1)).join(' ')}" fill="none" stroke="${s.c}" stroke-width="${s.w||2}" stroke-linejoin="round" ${s.dash?'stroke-dasharray="4 3"':''}/>`;if(s.dot||s.p.length===1)s.p.forEach(([t,v])=>h+=`<circle cx="${x(t)}" cy="${y(v)}" r="3" fill="${s.c}"/>`)});
+  if(o.names){const N=series.filter(s=>s.n&&s.p.length).map(s=>({s,y:y(s.p[s.p.length-1][1])})).sort((a,b)=>a.y-b.y);for(let i=1;i<N.length;i++)if(N[i].y-N[i-1].y<13)N[i].y=N[i-1].y+13;N.forEach(n=>h+=T(X1+6,n.y+4,n.s.n,{c:n.s.c,s:11,b:n.s.w>2}))}
+  put(id,H,h);
+}
+const bar=(y,n,v,mx,t,o={})=>T(0,y+13,n,{c:o.b?MT:'#CBD5E1',b:o.b})+`<rect x="${o.x||112}" y="${y+2}" width="${Math.max(1,v/mx*(o.w||130))}" height="14" rx="2" fill="${o.c||'#64748B'}"/>`+T((o.x||112)+Math.max(1,v/mx*(o.w||130))+6,y+13,t,{c:'#E2E8F0'});
+/* 第 1 步：最近几条记录，两拨人都到了哪 */
+function drawLog(){
+  const t=TRIP?POOL.T[TRIP.n].slice(0,TRIP.i):POOL.T[Math.max(0,Math.min(NG,POOL.T.length)-1)],L=t.slice(-6);let h=T(0,12,'在哪 s')+T(92,12,'往哪走 a')+T(168,12,'得几分 r')+T(298,12,"到了哪 s′",{a:'end'});
+  L.forEach((d,i)=>{const Y=20+i*21;h+=T(0,Y+14,`${fmt(d.s[0],1)}，${fmt(d.s[1],1)}`,{c:'#CBD5E1'})+T(108,Y+15,ARR[d.a],{c:IW,s:15})+T(182,Y+14,d.g,{c:d.g?MT:'#CBD5E1',b:d.g})+T(298,Y+14,d.done?ENDN[d.end].slice(1):`${fmt(d.n[0],1)}，${fmt(d.n[1],1)}`,{a:'end',c:d.done?MT:'#CBD5E1'})});put('#lgS',150,h);
+  const D=POOL.T.slice(0,NG),c={w:{},s:{}};D.forEach(t=>{const g=t[0].s[1]>3?'w':'s',e=endOf(t);c[g][e]=(c[g][e]||0)+1});const mx=50;put('#lgB',104,[['西门到北亭',c.w.p||0,BL],['南码头到东塔',c.s.t||0,IW],['西门到东塔',c.w.t||0,MT],['掉下去',(c.w.f||0)+(c.s.f||0),OR]].map(([n,v,k],i)=>bar(2+i*25,n,v,mx,v+' 趟',{x:96,w:140,c:k})).join(''));
+}
+/* 从两个门口各走 50 趟：每种学法到东塔的占几成（20 组随机数的平均） */
+const wsBars=(y,n,v,c,b)=>T(0,y+18,n,{c:b?c:'#CBD5E1',b})+[['西门',v[0]],['南码头',v[1]]].map(([t,p],i)=>T(118,y+12+i*14,t,{a:'end',s:10,c:'#64748B'})+`<rect x="124" y="${y+3+i*14}" width="${Math.max(1,p*130)}" height="10" rx="2" fill="${c}" opacity="${i?.55:1}"/>`+T(130+p*130,y+12+i*14,pct(p),{s:11,c:'#E2E8F0'})).join('');
+/* 第 2 步 */
+function drawCopy(){
+  const c=netOf('copy'),row=(y,n,e,on)=>{let x=70;return T(0,y+13,n,{c:'#CBD5E1'})+[['t',IW],['p',BL],['f',OR],['l','#475569']].map(([k,q])=>{const w=(e[k]||0)*200,r=`<rect x="${x}" y="${y+2}" width="${Math.max(0,w-1)}" height="15" rx="2" fill="${q}"/>`+(w>34?T(x+w/2,y+14,pct(e[k]),{a:'middle',s:11,c:'#0B1220',b:1}):'');x+=w;return r}).join('')};
+  const f=r=>({t:r.t/50,p:r.p/50,f:r.f/50,l:r.l/50}),s=STA.main.copy;let h=T(0,12,'20 组随机数的平均')+row(18,'从西门',s.w)+row(40,'从南码头',s.s);if(c){const r=resOf(c);h+=T(0,82,'眼前这一组')+row(88,'从西门',f(r.w))+row(110,'从南码头',f(r.s))}
+  h+=[['到东塔',IW],['到北亭',BL],['掉下去',OR]].map(([t,c],i)=>`<rect x="${i*76}" y="138" width="11" height="11" rx="2" fill="${c}"/>`+T(i*76+16,148,t,{s:11})).join('');put('#cpS',154,h);
+}
+/* 第 3、6 步：猜的最高分怎么变，纵轴是对数 */
+const LG=v=>Math.log10(Math.max(1,v));
+function curveTo(id,cv,col,ref){const s=[];if(ref)s.push({n:'离线 DQN',p:ref.map(([k,v])=>[k,LG(v)]),c:OR,w:1.6});s.push({n:ref?'CQL':'',p:cv.map(([k,v])=>[k,LG(v)]),c:col,w:2.6});lines(id,160,s,{t0:0,t1:ITS,x1:ref?226:292,lo:0,hi:3,ticks:[0,1,2,3],f:v=>int0(Math.pow(10,v)),xt:[[0,'0'],[ITS,'学了 4,000 次']],names:!!ref,pre:(x,y)=>`<line x1="36" x2="${ref?226:292}" y1="${y(1)}" y2="${y(1)}" stroke="${IW}" stroke-dasharray="4 3"/>`+T(ref?224:290,y(1)+14,'满分 10',{a:'end',c:IW,s:11})})}
+const cvNow=()=>JOB&&JOB.way!=='copy'?JOB.cv:(now()&&now().cv)||[];
+function drawDqn(){const m=STA.main.dqn;curveTo('#dqS',cvNow(),OR);$('#dqN').textContent=`跑 20 组随机数，学完以后猜的最高分在 ${fmt(m.lo,0)} 到 ${fmt(m.hi,0)} 之间，真的最多 10 分。从西门出发没有一趟走到东塔。`}
+/* 第 4 步：八个方向，几个人走过、猜几分、真的几分 */
+function drawWhy(){
+  const D=spotLook(),mx=Math.max(10,...D.map(d=>d.q));let h=T(0,12,'方向')+T(40,12,'走过几次')+T(104,12,'猜几分')+T(298,12,'真的几分',{a:'end'});
+  D.forEach((d,a)=>{const y=18+a*21,c=d.n?'#7DD3FC':OR;h+=T(6,y+15,ARR[a],{c:d.pick?MT:'#CBD5E1',s:15,b:d.pick})+T(62,y+14,d.n,{a:'middle',c:d.n?'#CBD5E1':OR})+`<rect x="104" y="${y+3}" width="${Math.max(1,Math.max(0,d.q)/mx*88)}" height="13" rx="2" fill="${c}"/>`+T(112+Math.max(0,d.q)/mx*88,y+14,fmt(d.q,1),{c:'#E2E8F0'})+T(298,y+14,fmt(d.t,1),{a:'end',c:'#CBD5E1'})});put('#whS',190,h);
+  const b=D.findIndex(d=>d.pick);$('#whN').textContent=`绿的是它挑中的 ${ARR[b]}${D[b].n?'':'，附近没有人这么走过'}。“走过几次”数的是 0.4 以内、往这个方向走的步数；真的分是知道规则以后算出来的，只当尺子，学的时候看不到。`;
+}
+/* 第 5、6 步：旋钮拧到不同位置，到东塔的占几成 */
+function knob(id,K,x,v,col,ends){const X0=36,X1=292,Y0=112,Y1=12,n=K.length,px=i=>X0+14+i/(n-1)*(X1-X0-28),y=p=>Y0-p*(Y0-Y1);let h=[0,.5,1].map(p=>`<line x1="${X0}" x2="${X1}" y1="${y(p)}" y2="${y(p)}" stroke="#1E293B"/>`+T(X0-5,y(p)+4,p*100+'%',{a:'end',s:11,c:'#64748B'})).join('');
+  [['s',col,.45],['w',col,1]].forEach(([q,c,o])=>{h+=`<polyline points="${K.map((k,i)=>px(i).toFixed(1)+','+y(k[q]).toFixed(1)).join(' ')}" fill="none" stroke="${c}" stroke-width="${q==='w'?2.6:1.6}" opacity="${o}" ${q==='s'?'stroke-dasharray="4 3"':''}/>`;if(q==='w')K.forEach((k,i)=>h+=`<circle cx="${px(i)}" cy="${y(k.w)}" r="${k.x===v?5:2.6}" fill="${k.x===v?MT:c}"/>`)});
+  K.forEach((k,i)=>h+=T(px(i),Y0+16,k.x,{a:'middle',s:10,c:k.x===v?MT:'#64748B',b:k.x===v}));h+=T(X0,Y0+33,ends[0],{s:11})+T(X1,Y0+33,ends[1],{a:'end',s:11});put(id,150,h)}
+function drawBcq(){
+  const D=spotLook();let h=T(0,12,'方向')+T(40,12,'照抄的网络说')+T(196,12,'许不许')+T(298,12,'猜几分',{a:'end'}),m=Math.max(...D.map(d=>d.p));
+  D.forEach((d,a)=>{const y=18+a*20;h+=T(6,y+15,ARR[a],{c:d.pick?MT:'#CBD5E1',s:15,b:d.pick})+`<rect x="40" y="${y+3}" width="${Math.max(1,d.p/m*92)}" height="12" rx="2" fill="${d.no?'#475569':BL}"/>`+T(46+d.p/m*92,y+13,pct(d.p),{s:11,c:'#E2E8F0'})+T(214,y+14,d.no?'×':'许',{a:'middle',c:d.no?'#64748B':'#CBD5E1'})+T(298,y+14,d.no?'—':fmt(d.q,1),{a:'end',c:d.pick?MT:'#CBD5E1',b:d.pick})});
+  h+=`<line x1="${40+TAU*92}" x2="${40+TAU*92}" y1="18" y2="178" stroke="${IW}" stroke-dasharray="3 3"/>`+T(40+TAU*92,190,`τ = ${TAU}`,{a:TAU>.8?'end':TAU<.1?'start':'middle',s:11,c:IW});put('#bqS',194,h);knob('#bqK',STA.tau,0,TAU,PU,['← DQN','照抄 →'])}
+function drawCql(){curveTo('#cqS',cvNow(),MT,OFF_DATA.curves['two/1/dqn']);knob('#cqK',STA.alpha,0,ALPHA,MT,['← DQN','照抄 →'])}
+/* 第 7 步：20 组随机数，四种学法、几种记录 */
+function drawRace(){const m=STA.main;put('#rcS',4*34+2,WID.map((w,i)=>wsBars(i*34,WAYN[i],[m[w].w.t,m[w].s.t],WCOL[i],true)).join(''));const K=['two','few','x','r'];put('#rcT',4*26+22,WAYN.map((n,i)=>T(132+i*49,12,i===1?'DQN':n,{a:'middle',s:11,c:WCOL[i],b:1})).join('')+K.map((k,j)=>T(0,33+j*26,KN[k],{s:11,c:'#CBD5E1'})+WID.map((w,i)=>T(132+i*49,33+j*26,pct(STA.data[k][w][0]),{a:'middle',c:'#E2E8F0'})).join('')).join(''))}
+/* 第 8 步：试过的几种 */
+function drawFree(){
+  const c=now(),H=HIST.slice(-5);let h=T(0,12,'试过的')+T(238,12,'西门',{a:'middle',s:11})+T(284,12,'南码头',{a:'middle',s:11});if(!H.length)h+=T(0,36,'还没有，按“开始学”',{c:'#64748B'});
+  H.forEach((r,i)=>{const y=20+i*32;h+=T(0,y+13,r.name,{c:r.c,b:1})+T(0,y+26,r.data,{s:10,c:'#64748B'})+T(238,y+18,pct(r.w),{a:'middle',c:'#E2E8F0'})+T(284,y+18,pct(r.s),{a:'middle',c:'#E2E8F0'})});put('#frS',Math.max(48,24+H.length*32),h);
+  $('#frN').textContent=c&&c.way!=='copy'&&!JOB?`从两个门口各走 50 趟，几成到东塔。这张网络给西门猜 ${fmt(guessAt(c,WEST),1)} 分，知道规则的话最多 ${fmt(Math.max(...trueQ(WEST)),1)} 分。`:'从两个门口各走 50 趟，几成到东塔。';
+}
+/* ---------- 读数和按钮 ---------- */
+let lastPanel=0;
+function ui(force){
+  const k=kind(),set=(i,a,b)=>{$('#l'+i).textContent=a;$('#r'+i).textContent=b},w=wayNow(),c=now(),J=JOB,r=RUNS[0],run=r&&r.i<r.path.length-1;
+  [['cLg','log'],['cCp','copy'],['cDq','dqn'],['cWy','why'],['cBq','bcq'],['cCq','cql'],['cRc','race'],['cFr','free']].forEach(([id,q])=>$('#'+id).hidden=k!==q);$('#cSd').hidden=!['copy','dqn','why','bcq','cql','free'].includes(k);$('#cGo').hidden=!['copy','dqn','bcq','cql','race','free'].includes(k);
+  $$('[data-fk]').forEach(e=>e.hidden=e.dataset.fk!==FREE);$$('.learn').forEach(e=>e.textContent=J?J.on?'暂停':'接着学':k==='free'?(netOf(FREE)?'从头再学':'开始学'):'从头再学');
+  const prog=J?`${J.way==='copy'&&w!=='copy'?'先学照抄的那张网络':'正在学'}：${int0(J.k)} / ${int0(J.its)} 次。`:'',told=r?run?`从${r.from}出发，走了 ${r.i} 步。`:{t:`走了 ${r.path.length-1} 步，到东塔，10 分。`,p:'上了北亭，0 分。',f:`第 ${r.path.length-1} 步，掉下去了。`,l:'120 步还没走完。'}[r.end]:'';
+  if(k==='all'){set(1,'旧记录几步',int0(POOL.n));set(2,'西门到塔',POOL.T.filter(t=>t[0].s[1]>3&&endOf(t)==='t').length+' 趟');set(3,'掉下去的',POOL.T.filter(t=>endOf(t)==='f').length+' 趟');set(4,'学完，到塔',pct(resOf(netOf('cql')).w.t/50));$('#status').textContent='绿球只看过旧记录，没有在石廊上试过一步。'}
+  if(k==='log'){const D=POOL.T.slice(0,NG);set(1,'放到第几趟',NG);set(2,'一共几步',int0(D.reduce((a,t)=>a+t.length,0)));set(3,'西门到塔',D.filter(t=>t[0].s[1]>3&&endOf(t)==='t').length+' 趟');set(4,'掉下去的',D.filter(t=>endOf(t)==='f').length+' 趟');$('#status').textContent=NG<POOL.T.length?'两拨人轮着走，蓝的去北亭，白的去东塔。':'100 趟都放完了。'}
+  if(k==='copy'){const e=c&&!J?resOf(c):null,b=c?spotLook().find(d=>d.pick):null,i=c?spotLook().findIndex(d=>d.pick):0;set(1,'西门到塔',e?e.w.t+' / 50':'—');set(2,'南码头到塔',e?e.s.t+' / 50':'—');set(3,'圈里最可能往',c?ARR[i]+' '+pct(b.p):'—');set(4,'学了几次',c?int0(c.k):'0');$('#status').textContent=J?prog:told+'点石板可以换位置。'}
+  if(k==='dqn'){set(1,'猜的最高分',c?fmt(J?J.top||0:topOf(c),1):'—');set(2,'真的最多','10');set(3,'给西门猜',c?fmt(guessAt(c,WEST),1):'—');set(4,'学了几次',c?int0(c.k):'0');$('#status').textContent=J?prog:told+`柱子最高只画到 ${VCAPN} 分。`}
+  if(k==='why'&&c){const D=spotLook(),b=D.findIndex(d=>d.pick);set(1,'挑中的方向',ARR[b]);set(2,'猜几分',fmt(D[b].q,1));set(3,'真的几分',fmt(D[b].t,1));set(4,'没人走过的',J?'—':pct(freshOf(c)));$('#status').textContent=J?prog:'点石板，看别的位置。'}
+  if(k==='bcq'||k==='cql'){const e=c&&!J?resOf(c):null;set(1,'西门到塔',e?e.w.t+' / 50':'—');set(2,'南码头到塔',e?e.s.t+' / 50':'—');set(3,'猜的最高分',c&&(J?J.way!=='copy':1)?fmt(J?J.top||0:topOf(c),1):'—');set(4,'没人走过的',c&&!J?pct(freshOf(c)):'—');$('#status').textContent=J?prog:told}
+  if(k==='race'){[0,1,2,3].forEach(j=>{const q=RUNS.find(r=>r.j===j);set(j+1,WAYN[j],q?q.i<q.path.length-1?`第 ${q.i} 步`:ENDN[q.end]:'—')});$('#status').textContent=RUNS.some(r=>r.i<r.path.length-1)?'同一个地方出发，地面的滑也一样。':'都走完了。'}
+  if(k==='free'){const e=c&&!J?resOf(c):null;set(1,'西门到塔',e?e.w.t+' / 50':'—');set(2,'南码头到塔',e?e.s.t+' / 50':'—');set(3,'猜的最高分',c&&FREE!=='copy'&&(J?J.way!=='copy':1)?fmt(J?J.top||0:topOf(c),1):'—');set(4,'旧记录几步',int0(POOL.n));$('#status').textContent=J?prog:c?told:'这一种还没学过。'}
+  if(force||NV.clock()-lastPanel>.2)panel();
+}
+const VCAPN=44;
+function panel(){
+  lastPanel=NV.clock();const s=st(),k=s.kind,c=now();
+  $('#cnt').textContent=cur?`第 ${cur} 步 / 共 ${STEPS.length-1} 步`:'总览';$('#st').textContent=s.t;$('#sd').textContent=s.d;
+  ['log','copy','dqn','why','bcq','cql','race','free'].forEach((q,i)=>$('#w'+(i+1)).hidden=k!==q);
+  const f={log:drawLog,copy:drawCopy,dqn:drawDqn,why:drawWhy,bcq:drawBcq,cql:drawCql,race:drawRace,free:drawFree}[k];if(f&&(c||['log','race','free','copy'].includes(k)))f();
+  NV.formulas($('#sf'),s.f());$('#fw').innerHTML='<b>往后看：</b>';$('#fw').append(s.fw);const l=listing();NV.code($('#code'),l.L,l.hi,{maxCol:84});
+}
+/* ---------- 代码面板：整段能直接跑，import 的是仓库里的 ref/offline.py ---------- */
+function listing(){
+  const k=kind(),L=[],a=(t,c='',m)=>L.push([t,c&&'# '+c,!!m]),c=now(),f=k==='free',[n,ks]=KINDS[f?KIND:'two'],way=wayNow();
+  a('import torch, torch.nn as nn, torch.nn.functional as F');a('from offline import records, see, exam, WEST, SOUTH','石廊、旧记录、考试');
+  a(`D = [d for trip in records(${n}, ${SEED}${ks==='ws'?'':`, '${ks}'`}) for d in trip]`,`${int0(POOL.n)} 步旧记录，以后不再增加`,1);
+  a('S, S2 = (torch.tensor([see(d[i]) for d in D]) for i in (0, 3))','在哪，走完一步到了哪');a('A, R, end = (torch.tensor([d[i] for d in D]) for i in (1, 2, 4))','往哪走，得几分，完了没有');
+  a('def fit(loss, steps):');a('    N = nn.Sequential(nn.Linear(6, 64), nn.ReLU(), nn.Linear(64, 64), nn.ReLU(), nn.Linear(64, 8))');a('    opt = torch.optim.Adam(N.parameters(), 3e-3)');a('    for k in range(steps):',JOB?`现在第 ${int0(JOB.k)} 次`:'',1);
+  a("        opt.param_groups[0]['lr'] = 3e-3 * (1 - k / steps)");a('        l = loss(N, k, torch.randint(len(D), (64,)))','从旧记录里抽 64 步');a('        opt.zero_grad(); l.backward(); opt.step()');a('    return N');
+  a('G = fit(lambda N, k, i: F.cross_entropy(N(S[i]), A[i]), 2000)','照抄：那拨人会往哪走');
+  a('def allowed(X, tau):','BCQ：概率不到最大那个的 τ 倍，不许挑');a('    p = G(X).softmax(1)');a('    return p >= tau * p.max(1, keepdim=True).values');
+  a('def learn(tau=0, alpha=0):');a('    y = None');a('    def loss(Q, k, i):');a('        nonlocal y');a('        if k % 100 == 0:','池子不变，每 100 次把目标一起算好');a('            with torch.no_grad():');
+  a('                q = Q(S2).masked_fill(~allowed(S2, tau), -1e9)',way==='bcq'?`τ = ${TAU}`:'τ = 0 就是都许挑',1);a('                y = R + .95 * ~end * q.max(1).values','第7层的目标');
+  a('        q = Q(S[i])');a('        qa = q.gather(1, A[i][:, None])[:, 0]','记录里走的那个方向');a('        cql = (q.logsumexp(1) - qa).mean()','全部往下压，走过的往上抬');a('        return .5 * F.mse_loss(qa, y[i]) + alpha * cql',way==='cql'?`α = ${ALPHA}`:'α = 0 就没有这一项',1);
+  a('    return fit(loss, 4000)');
+  a(`for name, tau, alpha in ('离线 DQN', 0, 0), ('BCQ', ${way==='bcq'?TAU:.3}, 0), ('CQL', 0, ${way==='cql'?ALPHA:.3}):`);a('    Q = learn(tau, alpha)');a('    @torch.no_grad()');a('    def pi(s):');a('        x = torch.tensor([see(s)])');a('        return int(Q(x).masked_fill(~allowed(x, tau), -1e9).argmax())');
+  a('    print(name, exam(pi, WEST)[0], exam(pi, SOUTH)[0])',c&&c.res?`从西门走 50 趟，${c.res.w.t} 趟到东塔`:'从两个门口各走 50 趟',!!(c&&c.res));
+  return {L,hi:{all:[],log:[2,3,4],copy:[13],dqn:[21,22,23,24],why:[23,24],bcq:[14,15,16,23],cql:[25,26,27,28],race:[30,35],free:way==='copy'?[2,13]:way==='bcq'?[2,16,23]:way==='cql'?[2,27,28]:[2,24]}[k]};
+}
+/* ---------- 3D：悬空的石廊、一圈八个方向、一批旧记录 ---------- */
+const V3=(x,y,z=0)=>new THREE.Vector3(x,y,z),mats={},lam=(c,em=.3,op=1)=>{const k=c+'|'+em+'|'+op;return mats[k]||(mats[k]=new THREE.MeshLambertMaterial({color:c,emissive:c,emissiveIntensity:em,transparent:op<1,opacity:op,depthWrite:op===1}))};
+const PB=0x38BDF8,NB=0xF97316,AC=0x00F2A9,IC=0xE2E8F0,GEO={},HS=.075,VCAP=44;   // 1 分画多高，最高画到几分
+const wp=(p,h=0)=>V3(p[0]-6,h,4.5-p[1]);   // 石廊上的 (x, y) → 桌面
+const tall=()=>S.W/S.H<1.15;
+function build(){
+  S=NV.stage($('#stage'),{floor:-3});MV.view(S,'raised');S.DIR=V3(.02,.86,1).normalize();S.ODIR=S.DIR.clone();GEO.b=new THREE.BoxGeometry(1,1,1);GEO.c=new THREE.CylinderGeometry(.5,.5,1,20);
+  buildRoad();buildRose();buildSlab();place();MV.stars(S);S.refit=()=>{place();return fitFor(cur)};S.hover(hoverAt);
+  const cv=S.renderer.domElement;let dn=null;cv.addEventListener('pointerdown',e=>dn=[e.clientX,e.clientY]);cv.addEventListener('pointerup',e=>{if(dn&&Math.hypot(e.clientX-dn[0],e.clientY-dn[1])<6)clickAt(e);dn=null});S.onFrame(frame);
+}
+const inst=(geo,mat,n)=>{const m=new THREE.InstancedMesh(geo,mat,n);m.frustumCulled=false;for(let i=0;i<n;i++)m.setColorAt(i,new THREE.Color());return m};
+const M0=new THREE.Matrix4(),Q0=new THREE.Quaternion(),UP=V3(0,1,0),cT=new THREE.Color(),cU=new THREE.Color();
+const putAt=(m,i,p,sx,sy,sz,ry=0)=>{Q0.setFromAxisAngle(UP,ry);M0.compose(p,Q0,V3(sx,sy,sz));m.setMatrixAt(i,M0)},hide=(m,i)=>{M0.makeScale(1e-5,1e-5,1e-5);m.setMatrixAt(i,M0)},dirty=m=>{m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true};
+/* 平放的箭头，朝 +x */
+function arrowGeo(){const s=new THREE.Shape();[[-.5,.1],[.05,.1],[.05,.3],[.5,0],[.05,-.3],[.05,-.1],[-.5,-.1]].forEach(([x,y],i)=>i?s.lineTo(x,y):s.moveTo(x,y));const g=new THREE.ExtrudeGeometry(s,{depth:.12,bevelEnabled:false});g.rotateX(-Math.PI/2);return g}
+const EDGE=[[0,3.5],[5,3.5],[5,0],[7,0],[7,3.5],[12,3.5],[12,7.5],[10,7.5],[10,5.5],[7,5.5],[7,9],[5,9],[5,5.5],[2,5.5],[2,7.5],[0,7.5]];
+function buildRoad(){
+  const g=E.g=new THREE.Group(),bm=(w,h,d,m,x,y,z)=>g.add(MV.boxMesh(w,h,d,m,x,y,z));
+  E.tl=inst(GEO.b,new THREE.MeshLambertMaterial({color:0xffffff}),NT);TILES.forEach((t,i)=>{putAt(E.tl,i,wp(t,-.06),.485,.12,.485);E.tl.setColorAt(i,cT.set((Math.floor(t[0]*2)+Math.floor(t[1]*2))%2?0x5B6680:0x515C75))});g.add(E.tl);
+  [[0,3.5,12,5.5],[5,0,7,3.5],[5,5.5,7,9],[0,5.5,2,7.5],[10,5.5,12,7.5]].forEach(([a,b,c,d])=>bm(c-a-.04,.24,d-b-.04,MV.mat('body'),(a+c)/2-6,-.24,4.5-(b+d)/2));
+  [[1,4.5],[6,4.5],[11,4.5],[6,1],[6,8],[1,6.8],[11,6.8]].forEach(([x,y])=>{bm(1.1,.36,1.1,MV.mat('foot'),x-6,-.54,4.5-y);bm(.6,.5,.6,MV.mat('dark'),x-6,-.94,4.5-y)});
+  // 西门：两根柱子一道梁；南码头：往下几级台阶；北亭：四根柱子一个尖顶；东塔：三层，顶上发光
+  const pr=MV.mat('prop'),st=MV.mat('step');[-.72,.72].forEach(x=>bm(.16,1,.16,pr,-5+x,.5,-2.86));bm(1.8,.16,.24,pr,-5,1.06,-2.86);
+  [0,1,2].forEach(i=>bm(1.5-.16*i,.12,.3,i%2?MV.mat('top'):st,0,-.16-.16*i,4.67+.3*i));
+  const pv=wp(PAV);[[-.42,-.36],[.42,-.36],[-.42,.36],[.42,.36]].forEach(([x,z])=>bm(.09,.82,.09,pr,pv.x+x,.41,pv.z+z));const rf=new THREE.Mesh(new THREE.ConeGeometry(.82,.5,4),lam(PB,.25));rf.rotation.y=Math.PI/4;rf.position.set(pv.x,1.08,pv.z);g.add(rf);
+  const tw=wp(TOWER);bm(.86,.5,.7,MV.mat('top'),tw.x,.25,tw.z-.42);bm(.6,.6,.5,st,tw.x,.8,tw.z-.42);E.lamp=MV.boxMesh(.36,.36,.36,lam(IC,.95),tw.x,1.3,tw.z-.42);g.add(E.lamp);
+  E.tr=inst(GEO.b,new THREE.MeshBasicMaterial({color:0xffffff}),9200);E.tr.count=0;E.rn=inst(GEO.b,new THREE.MeshBasicMaterial({color:0xffffff}),500);E.rn.count=0;
+  E.pl=inst(GEO.b,new THREE.MeshLambertMaterial({color:0xffffff,transparent:true}),NT);E.ar=inst(arrowGeo(),new THREE.MeshBasicMaterial({color:0xffffff}),NT);E.ph=new Float64Array(NT);E.pt=new Float64Array(NT);E.pv=new Float64Array(NT);E.pa=new Int8Array(NT).fill(-1);g.add(E.tr,E.rn,E.pl,E.ar);
+  // 满分 10 分的高度：一圈线
+  E.cap=new THREE.Group();const lm=new THREE.LineBasicMaterial({color:IC,transparent:true,opacity:.75}),lp=EDGE.map(p=>wp(p,10*HS));lp.push(lp[0]);E.cap.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(lp),lm));g.add(E.cap);
+  E.sp=new THREE.Mesh(new THREE.TorusGeometry(.27,.035,8,32),new THREE.MeshBasicMaterial({color:0xffffff}));E.sp.rotation.x=Math.PI/2;g.add(E.sp);
+  S.add('road',g);
+  E.ball=WAYN.map((n,j)=>MV.agent(S,{group:'road',at:V3(0,0,0),size:.19,color:parseInt(WCOL[j].slice(1),16),appear:0}));
+  const L=(t,p,h,cls='il hd',dx=0,dz=0)=>{const q=wp(p,h);return S.label(t,[q.x+dx,q.y,q.z+dz],{group:'road',cls})};L('西门',WEST,1.5,'il hd',0,-.4);L('南码头',SOUTH,.12,'il hd',0,.98);L('北亭 <b>0 分</b>',PAV,.4,'il hd',1.6,0);L('东塔 <b>+10 分</b>',TOWER,1.85,'il hd',0,-.42);
+  E.cl=S.label('满分 10',[...wp([8.6,3.5],10*HS+.24).toArray()],{group:'road',cls:'il',when:()=>E.cap.visible});
+}
+/* 右下角的圆台：选中的那个位置，往八个方向各是多少 */
+const RC=wp([9.5,1.45]),RR=1.02;
+function buildRose(){
+  const g=E.ro=new THREE.Group();g.position.copy(RC);const top=new THREE.Mesh(new THREE.CylinderGeometry(1.42,1.42,.14,40),MV.mat('top2'));top.position.y=-.07;const bd=new THREE.Mesh(new THREE.CylinderGeometry(1.24,1.02,.34,40),MV.mat('body'));bd.position.y=-.31;g.add(top,bd);
+  E.rp=[];E.rg=[];E.rf=[];const ag=arrowGeo();for(let a=0;a<8;a++){const x=Math.cos(a*Math.PI/4)*RR,z=-Math.sin(a*Math.PI/4)*RR,m=new THREE.Mesh(GEO.b,new THREE.MeshLambertMaterial({color:0xffffff,emissive:0xffffff,emissiveIntensity:.3})),t=new THREE.Mesh(GEO.b,lam(IC,.2,.28)),f=new THREE.Mesh(ag,new THREE.MeshBasicMaterial({color:0x94A3B8}));m.position.set(x,0,z);t.position.set(x,0,z);t.rotation.y=m.rotation.y=a*Math.PI/4;f.scale.set(.34,.2,.34);f.position.set(x*.52,.01,z*.52);f.rotation.y=a*Math.PI/4;m.userData.a=t.userData.a=a;E.rp.push(m);E.rg.push(t);E.rf.push(f);g.add(m,t,f)}
+  E.rh=new Float64Array(8);E.rt=new Float64Array(8);const c=new THREE.Mesh(new THREE.IcosahedronGeometry(.13,0),lam(AC,.35));c.position.y=.13;g.add(c);S.add('rose',g);
+  E.rl=E.rp.map((_,a)=>S.label('',[RC.x+Math.cos(a*Math.PI/4)*1.62,.02,RC.z-Math.sin(a*Math.PI/4)*1.62],{group:'rose',cls:'il num'}));E.rn2=S.label('',[RC.x-.1,-.5,RC.z+1.95],{group:'rose',cls:'il'});
+}
+/* 左下角的方桌：这一批里的 8 条记录 × 8 个方向 */
+const SC=wp([2.75,1.45]),CZ=.31,SX=c=>(c-3.5)*CZ,SZ=r=>(r-3.5)*CZ;
+function buildSlab(){
+  const g=E.sl=new THREE.Group();g.position.copy(SC);g.add(MV.boxMesh(8*CZ+.3,.14,8*CZ+.3,MV.mat('top2'),0,-.09,0),MV.boxMesh(8*CZ-.1,.32,8*CZ-.1,MV.mat('body'),0,-.32,0));
+  E.sc=inst(GEO.b,NV.litMat(),64);E.sm=inst(GEO.b,new THREE.MeshBasicMaterial({color:0xffffff}),64);g.add(E.sc,E.sm);S.add('slab',g);
+  E.sh=ARR.map((t,a)=>S.label(t,[SC.x+SX(a),.02,SC.z-4*CZ-.4],{group:'slab',cls:'il num'}));E.st=S.label('',[SC.x,-.5,SC.z+1.95],{group:'slab',cls:'il'});
+}
+const setL=(L,t,c)=>{c=c||'#E2E8F0';if(L.txt===t&&L.c===c)return;L.txt=t;L.c=c;L.el.innerHTML=t;L.el.style.color=c};
+/* 走过的路：每一步一小段 */
+function segs(m,L,cap){let n=0;for(const [path,c,w,h] of L)for(let i=0;i+1<path.length&&n<cap;i++){const a=wp(path[i]),b=wp(path[i+1]),d=Math.hypot(b.x-a.x,b.z-a.z);putAt(m,n,V3((a.x+b.x)/2,h,(a.z+b.z)/2),d,.012,w,-Math.atan2(b.z-a.z,b.x-a.x));m.setColorAt(n++,cT.set(c))}m.count=n;dirty(m)}
+const endOf=t=>t[t.length-1].end,pathOf=t=>[...t.map(d=>d.s),t[t.length-1].n];
+function place(){
+  S.box('road',{x:0,y:-.25,w:12.2,h:7.4});S.box('high',{x:0,y:.35,w:12.2,h:8.6});S.box('low',{x:0,y:-.95,w:13.2,h:8.4});
+}
+/* ---------- 每一步该摆成什么样 ---------- */
+const DIM={p:0x1E5F80,t:0x64748B,f:0x64748B,'':0x475569},BRI={p:PB,t:IC,f:NB,'':0x94A3B8};
+function paintTrips(){const k=kind(),bright=k==='log'||k==='all',n=k==='log'?NG:POOL.T.length,key=POOL.id+'/'+n+'/'+bright;if(E.tk===key)return;E.tk=key;segs(E.tr,POOL.T.slice(0,n).map((t,i)=>[pathOf(t),(bright?BRI:DIM)[endOf(t)],bright?.03:.022,.012+(i%5)*.002]),9200)}
+function paintField(){
+  const k=kind(),c=now(),show=['copy','dqn','why','bcq','cql','free'].includes(k)&&c,pil=show&&c.way!=='copy'&&k!=='why';E.cap.visible=!!pil&&(k==='dqn'||k==='free');const thin=!!c&&c.way==='dqn';E.pl.material.opacity=thin?.42:1;E.pl.material.depthWrite=!thin;
+  if(show){const f=tileLook(c);for(let i=0;i<NT;i++){E.pv[i]=f.v[i];E.pa[i]=f.a[i];E.pt[i]=pil?Math.max(0,Math.min(VCAP,f.v[i]))*HS:0}}else{E.pt.fill(0);E.pa.fill(-1)}
+}
+function paintRunners(){
+  const L=[];E.ball.forEach((b,j)=>{b.mesh.userData.show=RUNS.some(r=>r.j===j)});RUNS.forEach(r=>{L.push([r.path.slice(0,r.i+1),WCOL[r.j],.06,.03+r.j*.004])});segs(E.rn,L,500);
+}
+function paintRose(){
+  const k=kind();if(!onAt('rose',cur))return;const D=spotLook(),hs=1.75/Math.max(10,...D.map(d=>d.no?0:d.q));E.sp.visible=true;E.sp.position.copy(wp(SPOT,.05));
+  D.forEach((d,a)=>{const pr=k==='copy',v=pr?d.p:d.q,h=pr?v*2.2:Math.max(0,v)*hs;E.rt[a]=d.no?.02:Math.max(.02,h);const col=d.pick?AC:d.no?0x334155:pr?PB:d.n===0?NB:0x7DD3FC;E.rp[a].material.color.set(col);E.rp[a].material.emissive.set(col);const g=E.rg[a],th=pr||k==='bcq'?0:Math.max(0,d.t)*hs;g.visible=!pr&&th>.02;if(g.visible){g.scale.set(.34,th,.34);g.position.y=th/2}
+    E.rf[a].material.color.set(d.pick?AC:d.no?0x334155:0x94A3B8);setL(E.rl[a],pr?pct(d.p):d.no?'×':fmt(d.q,1),d.pick?'#00F2A9':d.no?'#475569':!pr&&d.n===0?'#F97316':'#CBD5E1')});
+  setL(E.rn2,{copy:'圈里这个位置：<br>那拨人往每个方向走的概率',why:'圈里这个位置：<br>橙的没人走过，透明的是真的分',bcq:'圈里这个位置：<br>× 是不许挑的方向',cql:'圈里这个位置：<br>每个方向猜几分，透明的是真的分'}[k]||'','#94A3B8');
+}
+function paintSlab(){
+  const k=kind();if(!onAt('slab',cur))return;const B=batchLook();B.forEach((r,i)=>r.forEach((c,a)=>{const q=i*8+a,h=c.no?.02:.05+.26*(k==='cql'?Math.min(1,Math.abs(c.v)):c.u);putAt(E.sc,q,V3(SX(a),h/2,SZ(i)),CZ*.86,h,CZ*.86);if(c.no)cT.set(0x141E33);else if(k==='cql')NV.signColor(c.v,c.sc,cT);else cT.set(0x16405C).lerp(cU.set(0x9BDBFF),c.u);if(c.pick&&c.n===0)cT.set(NB);E.sc.setColorAt(q,cT);if(c.pick){putAt(E.sm,q,V3(SX(a),h+.012,SZ(i)),CZ*.5,.02,CZ*.5);E.sm.setColorAt(q,cT.set(c.n===0?0xFFEDD5:AC))}else hide(E.sm,q)}));dirty(E.sc);dirty(E.sm);
+  setL(E.st,{why:'8 条旧记录，走完一步后猜的分：<br>一行里越亮越高，带点的是挑中的，<br>橙的没人走过',bcq:'同样 8 条：<br>暗的不许挑，带点的是挑中的',cql:'8 条旧记录，α 那一项：<br>蓝的往上抬，橙的往下压'}[k]||'','#94A3B8');
+}
+function paint(){paintTrips();paintField();paintRunners();E.sp.visible=onAt('rose',cur);paintRose();paintSlab()}
+let lastF=0;
+function frame(){
+  const t=NV.clock(),dt=Math.min(.1,t-lastF);lastF=t;if(!S.groups.road||!S.groups.road.vis)return;const k=NV.RM?1:1-Math.exp(-dt*9);
+  for(let i=0;i<NT;i++){E.ph[i]+=(E.pt[i]-E.ph[i])*k;const h=E.ph[i],a=E.pa[i],over=E.pv[i]>10.5;if(h<.012)hide(E.pl,i);else{putAt(E.pl,i,wp(TILES[i],h/2),.17,h,.17);if(over)cT.set(0xB4540F).lerp(cU.set(0xFFB27A),Math.min(1,(E.pv[i]-10)/40));else cT.set(0x1C4E70).lerp(cU.set(0xBFE6FF),Math.min(1,Math.max(0,E.pv[i])/10));E.pl.setColorAt(i,cT)}
+    if(a<0)hide(E.ar,i);else{putAt(E.ar,i,wp(TILES[i],h+.02),.34,.2,.3,a*Math.PI/4);E.ar.setColorAt(i,cT.set(on(TILES[i][0]+MX[a],TILES[i][1]+MY[a])?0xA7B4C7:NB))}}
+  dirty(E.pl);dirty(E.ar);
+  for(let a=0;a<8;a++){E.rh[a]+=(E.rt[a]-E.rh[a])*k;const h=Math.max(.02,E.rh[a]);E.rp[a].scale.set(.2,h,.2);E.rp[a].position.y=h/2}
+  E.lamp.rotation.y=t*.6;E.ball.forEach(b=>{if(!b.mesh.userData.show)b.mesh.visible=false});
+}
+/* ---------- 指到和点到 ---------- */
+function hoverAt(e){
+  if(S.visible('rose')){const h=S.pick(e,E.rp);if(h){const a=h.object.userData.a,d=spotLook()[a];return {html:`${ARR[a]} 附近这么走过 ${d.n} 次${kind()==='copy'?`<br>概率 ${pct(d.p)}`:`<br>猜 ${fmt(d.q)} 分，真的 ${fmt(d.t)} 分`}`}}}
+  if(S.visible('slab')){const h=S.pick(e,[E.sc]);if(h){const i=h.instanceId>>3,a=h.instanceId%8,c=batchLook()[i][a];return {html:`第 ${i+1} 条，${ARR[a]}：${kind()==='cql'?`推 ${fmt(c.v)}`:c.no?'不许挑':`猜 ${fmt(c.v)} 分`}${kind()==='cql'?'':`<br>附近这么走过 ${c.n} 次`}`}}}
+  if(S.visible('road')){const h=S.pick(e,[E.tl]);if(h){const i=h.instanceId,a=E.pa[i];return {html:a<0?`走过这块石板的有 ${tileCount(i)} 步`:`挑 ${ARR[a]}${on(TILES[i][0]+MX[a],TILES[i][1]+MY[a])?'':'，会掉下去'}${now()&&now().way!=='copy'?`<br>猜 ${fmt(E.pv[i],1)} 分，真的最多 ${fmt(Math.max(...trueQ(TILES[i])),1)} 分`:''}`}}}
+  return null;
+}
+function clickAt(e){const k=kind();if(k==='log'||k==='all')return;const h=S.pick(e,[E.tl]);if(!h)return;ctl.setPlay(false);const t=TILES[h.instanceId];if(onAt('rose',cur))SPOT=t.slice();if(k!=='why')sendFrom(t);after()}
+/* ---------- 学习、走路 ---------- */
+/* 要用的网络有现成的就用，没有就现学；BCQ 要先有照抄的那张 */
+function need(w,then){if(netOf(w)){JOB=null;then();return}if(w==='bcq'&&!netOf('copy')){train('copy',()=>need(w,then));return}train(w,then)}
+function train(w,done){const key=keyOf(w);JOB=w==='copy'?newCopy(POOL,SEED):newQ(POOL,SEED,w==='bcq'?{G:netOf('copy').N,tau:TAU}:w==='cql'?{alpha:ALPHA}:{});JOB.cv=[];JOB.on=true;JOB.key=key;JOB.done=done}
+function jobTick(ms){const J=JOB,e=performance.now()+ms;while(performance.now()<e&&J.k<J.its){jobStep(J);if(J.way!=='copy'&&J.k%100===0){J.top=topOf(J);J.cv.push([J.k,J.top])}}if(J.k>=J.its)jobEnd()}
+function jobEnd(){const J=JOB;JOB=null;const o={way:J.way,N:J.N,tau:J.tau||0,alpha:J.alpha||0,cv:J.cv,k:J.its,G:J.G,okX:J.okX};NETS[J.key]=o;const f=J.done;if(f)f()}
+const jobAll=()=>{while(JOB)jobTick(1e9)};
+/* 放球：js 是哪几种学法 */
+function runOf(j,s,seed,from){const c=netOf(WID[j]),e=ride(piOf(c),s,NV.rng(seed));return {j,path:e.path,end:e.end,i:0,drop:0,wait:0,from}}
+const FROM={w:['西门',WEST],s:['南码头',SOUTH]};
+function send(){const k=kind(),[n,p]=FROM[START],sd=300+AUTO*17,s=jitter(p,NV.rng(sd));RUNS=(k==='race'?[0,1,2,3]:[WID.indexOf(wayNow())]).map(j=>runOf(j,s,sd+1,n));seat()}
+function sendFrom(t){const k=kind();if(JOB)return;const js=k==='race'?[0,1,2,3]:[WID.indexOf(wayNow())];if(js.some(j=>!netOf(WID[j])))return;RUNS=js.map(j=>runOf(j,t,900+AUTO++,'这里'));seat()}
+const OFFB=[[-.13,-.13],[.13,-.13],[-.13,.13],[.13,.13]],ballAt=r=>{const q=wp(r.path[Math.min(r.i,r.path.length-1)]);if(RUNS.length>1){q.x+=OFFB[r.j][0];q.z+=OFFB[r.j][1]}q.y=r.end==='f'&&r.i>=r.path.length-1?-r.drop*2.6:0;return q};
+function seat(){if(S)RUNS.forEach(r=>{const b=E.ball[r.j];b.stop();b.place(ballAt(r))})}
+const finish=()=>{RUNS.forEach(r=>{r.i=r.path.length-1;r.drop=1});seat()};
+/* 球掉下去之前站的地方，拿来当圈住的位置 */
+function lastStand(){const c=netOf('dqn');if(!c)return;for(let i=0;i<8;i++){const e=ride(piOf(c),jitter(WEST,NV.rng(300+i*17)),NV.rng(301+i*17));if(e.end==='f'){SPOT=e.path[e.path.length-2].slice();return}}}
+function record(){const c=netOf(FREE),e=resOf(c),name=WAYN[WID.indexOf(FREE)]+(FREE==='bcq'?`，τ = ${TAU}`:FREE==='cql'?`，α = ${ALPHA}`:''),data=KN[KIND]+`，随机数 ${SEED}`;HIST=HIST.filter(h=>h.name!==name||h.data!==data);HIST.push({name,data,c:WCOL[WID.indexOf(FREE)],w:e.w.t/50,s:e.s.t/50})}
+/* 换了旋钮、记录、随机数以后：学好，再放球 */
+function redo(){const w=wayNow();RUNS=[];if(!w){after();return}need(w,()=>{if(kind()==='free')record();if(kind()==='why')lastStand();else send();after();syncCtl();goOn(7)});if(JOB&&(!S||NV.RM))jobAll()}
+function again(){const w=wayNow();if(JOB){JOB.on=!JOB.on;return}RUNS=[];if(w==='bcq'&&!netOf('copy')){redo();return}train(w,()=>{if(kind()==='free')record();send();after();goOn(7)})}
+const goOn=s=>{if(HOLD)at(()=>{HOLD=false;ctl.setPlay(true)},s)};
+
+/* ---------- 画面和步骤 ---------- */
+function refresh(){if(S)paint();ui()}
+const after=()=>{refresh();ui(true)};
+function finishAnim(){timers.forEach(clearTimeout);timers=[];if(S)E.ball.forEach(b=>b.stop())}
+const at=(f,s)=>timers.push(setTimeout(f,s*1000));
+const fitFor=i=>S.fit(STEPS[i].fo,S.DIR,tall()?.93:.9);
+const GIDS=['road','rose','slab'];
+function go(i,{anim}){
+  const was=cur,wasPlay=anim&&!quiet&&ctl.playing;finishAnim();cur=i;const k=kind();JOB=null;HOLD=false;RUNS=[];TRIP=null;
+  if(!quiet){SEED=1;KIND='two';TAU=.3;ALPHA=.3;START='w';AUTO=0}setPool();
+  if(k==='log'){NG=anim?0:POOL.T.length}
+  if(k==='all'){RUNS=[runOf(3,jitter(WEST,NV.rng(300)),301,'西门')]}
+  if(k==='copy'){if(!quiet)SPOT=[5.4,4.75];need('copy',()=>{send();after()})}
+  if(k==='dqn'){if(anim&&!quiet){train('dqn',()=>{send();after();goOn(8)});if(wasPlay){HOLD=true;ctl.setPlay(false)}}else need('dqn',()=>{send();finish();after()})}
+  if(k==='why')need('dqn',()=>{lastStand();after()});
+  if(k==='bcq'||k==='cql'){if(!quiet)need('dqn',lastStand);if(anim&&!quiet){if(wasPlay){HOLD=true;ctl.setPlay(false)}need('copy',()=>train(k,()=>{send();after();goOn(9)}))}else need(k,()=>{send();if(!quiet)finish();after()})}
+  if(k==='race'){need('dqn',()=>{});send();if(!anim)finish()}
+  if(k==='free'){if(netOf(FREE)){record();send();if(!anim)finish()}}
+  if(JOB&&(!S||NV.RM))jobAll();
+  if(S){GIDS.forEach(g=>{const on=onAt(g,i),old=was!==i&&onAt(g,was);S.show(g,on,on?(!anim||old?-1:.1):0)});S.clearSparks();place();seat()}
+  syncCtl();refresh();if(S)S.fly(fitFor(i));ui(true);
+}
+setPool();
+try{if(window.THREE&&THREE.OrbitControls&&window.NV&&window.MV){build();$('#load').remove()}}catch(e){S=null;console.error(e)}
+if(!S)$('#load').textContent='3D 视图加载失败，公式、代码和读数仍可使用。';
+const ctl=NV.steps({steps:STEPS,dots:$('#dots'),prev:$('#prev'),next:$('#next'),play:$('#play'),onGo:go,dwell:18});
+ctl.start();
+$('#ov').addEventListener('click',()=>{ctl.setPlay(false);ctl.go(0)});
+
+/* ---------- 控件 ---------- */
+function syncCtl(){press('[data-sd]',b=>+b.dataset.sd===SEED);press('[data-ta]',b=>+b.dataset.ta===TAU);press('[data-al]',b=>+b.dataset.al===ALPHA);press('[data-go]',b=>b.dataset.go===START);press('[data-kd]',b=>b.dataset.kd===KIND);press('[data-fr]',b=>b.dataset.fr===FREE)}
+syncCtl();
+const manual=()=>{ctl.setPlay(false);finishAnim();HOLD=false},click=(id,f)=>$$(id).forEach(b=>b.addEventListener('click',()=>{manual();f();syncCtl();after()})),each=(sel,f)=>$$(sel).forEach(b=>b.addEventListener('click',()=>{manual();f(b.dataset);syncCtl();after()}));
+const wait=()=>{JOB=null;if(kind()==='free'){RUNS=[];if(netOf(FREE)){record();send()}}else redo()};   // 最后一步换设定，学过的直接看，没学过的等人按开始
+each('[data-sd]',d=>{SEED=+d.sd;setPool();wait()});each('[data-ta]',d=>{TAU=+d.ta;wait()});each('[data-al]',d=>{ALPHA=+d.al;wait()});each('[data-kd]',d=>{KIND=d.kd;setPool();wait()});each('[data-fr]',d=>{FREE=d.fr;wait()});
+each('[data-go]',d=>{START=d.go;if(!JOB&&(!wayNow()||netOf(wayNow())))send()});
+click('.learn',again);click('.goon',()=>{AUTO++;if(!JOB&&(!wayNow()||netOf(wayNow())))send()});click('#bLg',()=>{NG=0;TRIP=null});
+click('#bWy',()=>{const c=now();if(!c||JOB)return;const f=tileLook(c),B=TILES.map((t,i)=>i).filter(i=>!countAt(POOL,TILES[i])[f.a[i]]&&countAt(POOL,TILES[i]).reduce((a,b)=>a+b,0)>5);if(B.length){AUTO++;SPOT=TILES[B[(AUTO*7)%B.length]].slice()}});
+$$('[data-try]').forEach(b=>b.addEventListener('click',()=>{
+  const k=b.dataset.try;manual();quiet=true;SEED=1;KIND='two';TAU=.3;ALPHA=.3;START='w';AUTO=0;
+  const free=(kd,w)=>{KIND=kd;FREE=w;ctl.go(8,false);if(!netOf(w))redo()};
+  if(k==='x')free('x','dqn');if(k==='few')free('few','cql');if(k==='r')free('r','cql');
+  if(k==='al'){ALPHA=10;need('dqn',lastStand);ctl.go(6,false)}
+  quiet=false;syncCtl();after();$('#stage').scrollIntoView({behavior:NV.RM?'auto':'smooth',block:'center'});
+}));
+/* ---------- 后台 ---------- */
+let lastT=NV.clock(),sw=0;
+(function tick(){requestAnimationFrame(tick);const now0=NV.clock(),dt=Math.min(.1,now0-lastT);lastT=now0;const k=kind();
+  if(JOB&&JOB.on){jobTick(12);sw+=dt;if(sw>.12||!JOB){sw=0;if(S&&JOB)paint();if(JOB)ui()}return}
+  if(NV.RM||!S)return;
+  if(k==='log'&&NG<POOL.T.length){const j=NG%2,b=E.ball[j];if(!TRIP){TRIP={n:NG,i:0,j};RUNS=[{j:NG%2?3:0,path:pathOf(POOL.T[NG]),end:'',i:0,drop:0,wait:0}];seat()}const r=RUNS[0],q=E.ball[r.j],dur=NG<2?.12:NG<6?.05:.012;if(NG>=8){const m=Math.min(POOL.T.length,NG+1);sw+=dt;if(sw>.05){sw=0;NG=m;TRIP=null;RUNS=[];paint();ui(NG>=POOL.T.length)}return}
+    if(!q.busy()){if(r.i>=r.path.length-1){NG++;TRIP=null;RUNS=[];paint();ui(true)}else{r.i+=NG<2?1:NG<6?2:4;r.i=Math.min(r.i,r.path.length-1);TRIP.i=r.i;q.hop(ballAt(r),{dur,h:.1});paintRunners();ui()}}return}
+  if(RUNS.length&&k!=='log'){let moved=false,done=true;RUNS.forEach(r=>{const b=E.ball[r.j],n=r.path.length-1;if(r.i<n){done=false;if(!b.busy()){r.i++;b.hop(ballAt(r),{dur:.17,h:.1});moved=true}}else if(b.busy())done=false;else if(r.end==='f'&&r.drop<1){done=false;r.drop=Math.min(1,r.drop+dt*1.5);b.place(ballAt(r))}});
+    if(moved){paintRunners();ui()}if(done){RUNS.forEach(r=>r.wait+=dt);if(RUNS[0].wait>2.6){AUTO++;if(k==='all')RUNS=[runOf(3,jitter(WEST,NV.rng(300+AUTO*17)),301+AUTO*17,'西门')];else{if(k==='copy')START=START==='w'?'s':'w';send();syncCtl()}seat();paintRunners();ui(true)}}}
+})();
+}
+</script>
+</body>
+</html>

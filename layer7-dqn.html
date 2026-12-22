@@ -121,7 +121,7 @@
   <div class="parts">
     <div><b>神经网络算 Q</b><span>换成图像输入，前面加几层卷积，就是玩 Atari 的那个 DQN；第8层起不算 Q 了，直接算每个动作的概率；第12层的网络是 Transformer。</span></div>
     <div><b>反向传播 + Adam</b><span>以后每一层都这样改参数，变的只是损失函数：第8层是按回报加权的交叉熵，第11层是裁剪过的概率比。</span></div>
-    <div><b>经验回放</b><span>只有离策略的方法能这样复用旧经历。支线的离线 RL 走到头：一条新经历都不收，只用一个固定的回放池学。</span></div>
+    <div><b>经验回放</b><span>只有离策略的方法能这样复用旧经历。支线的<a href="branch-offline.html" style="color:inherit">离线 RL</a> 走到头：一条新经历都不收，只用一个固定的回放池学。</span></div>
     <div><b>目标网络</b><span><a href="branch-ddpg.html" style="color:inherit">DDPG</a>（支线）把“隔一阵照抄”换成每步只往新网络挪一点点（软更新）。</span></div>
     <div><b>Double 和 Dueling</b><span>Double DQN 用现在的网络挑下一步、用目标网络给这一步打分，治 max 带来的高估（第 7 步）；Dueling 把 Q 拆成 V(s) + A(s, a) 两个头，第9层还会用到这两个量。在这条石板路上各跑了 20 次，最后 100 局 −34 和 −30，和 DQN 的 −32 看不出差别。</span></div>
   </div>
@@ -172,7 +172,7 @@
     <a href="branch-mcts.html"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯；井字棋里看树怎么长歪，再和它下四子棋。<em>第 04 讲，接在第3层后面。</em></span></a>
     <a href="branch-ddpg.html"><b>支线</b><span><i>连续动作：DDPG</i>：两关节机械臂，Actor 直接说使多大劲，沿着 Critic 那座山往上挪；和切成格子的 DQN、PPO 比。<em>第 15、21 讲，接在第9层后面。</em></span></a>
     <a href="branch-imitation.html"><b>支线</b><span><i>模仿学习和逆向 RL</i>：照抄老司机，走偏一点就越错越远，DAgger 怎么治；从园丁的脚印反推他在意什么，换张地图照样会走。<em>第 14 讲，接在第7层后面。</em></span></a>
-    <p class="soon"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只用旧数据，压住数据外动作的 Q 值。<em>第 16–18 讲，接在第7层后面。</em></span></p>
+    <a href="branch-offline.html"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
   </div>
 </div>
 </div></section>

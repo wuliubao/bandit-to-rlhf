@@ -96,7 +96,7 @@
   <div class="parts">
     <div><b>Q 表</b><span>第6层位置变成实数、表存不下，就用 Wφ(s) 一次算出四个 Q；第7层换成神经网络。</span></div>
     <div><b>Q-learning 的目标 r + γ·max Q(s′, a′)</b><span>第7层 DQN 原样用它，只是 max 那一项换成目标网络来算；Double DQN 再把选动作和估值分开，治 max 带来的高估（为什么会高估，第7层第 7 步有个小算例）。</span></div>
-    <div><b>离策略（off-policy）</b><span>Q-learning 学的不是自己正在走的策略，所以旧经历也能拿来学：第7层的经验回放、支线的离线 RL 都靠这一点。</span></div>
+    <div><b>离策略（off-policy）</b><span>Q-learning 学的不是自己正在走的策略，所以旧经历也能拿来学：第7层的经验回放、支线的<a href="branch-offline.html" style="color:inherit">离线 RL</a> 都靠这一点。</span></div>
     <div><b>同策略（on-policy）</b><span>SARSA 学的就是自己正在走的策略；第8层起的策略梯度、第11层的 PPO 也是同策略，第10层用重要性采样把旧数据借来用。</span></div>
     <div><b>ε-贪心</b><span>第7层 DQN 还靠它探索；第8层起策略直接给出每个动作的概率，探索写在概率里。</span></div>
   </div>
@@ -129,7 +129,7 @@
     <a href="branch-mcts.html"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯；井字棋里看树怎么长歪，再和它下四子棋。<em>第 04 讲，接在第3层后面。</em></span></a>
     <a href="branch-ddpg.html"><b>支线</b><span><i>连续动作：DDPG</i>：两关节机械臂，Actor 直接说使多大劲，沿着 Critic 那座山往上挪；和切成格子的 DQN、PPO 比。<em>第 15、21 讲，接在第9层后面。</em></span></a>
     <a href="branch-imitation.html"><b>支线</b><span><i>模仿学习和逆向 RL</i>：照抄老司机，走偏一点就越错越远，DAgger 怎么治；从园丁的脚印反推他在意什么，换张地图照样会走。<em>第 14 讲，接在第7层后面。</em></span></a>
-    <p class="soon"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只用旧数据，压住数据外动作的 Q 值。<em>第 16–18 讲，接在第7层后面。</em></span></p>
+    <a href="branch-offline.html"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
   </div>
 </div>
 </div></section>

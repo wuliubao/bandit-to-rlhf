@@ -126,7 +126,7 @@
     <div><b>概率比</b><span>第11层的 PPO 接着用，只是裁剪到 1 ± ε：比值跑出这个范围，就不再给好处。</span></div>
     <div><b>KL 和信任域</b><span>第12层微调大模型时，把“离原来的模型多远”的 KL 直接写进奖励里扣分，拦着它别越走越偏。</span></div>
     <div><b>按旧数据算的好处</b><span>第11层的损失就是它改出来的，也是同一批反复学好几遍。算出来在涨、真的在掉，这个毛病第12层还会见到。</span></div>
-    <div><b>重要性采样</b><span>支线的离线 RL 走到头：一条新数据都不收，旧数据里没见过的动作，算得再好也不能信。</span></div>
+    <div><b>重要性采样</b><span>支线的<a href="branch-offline.html" style="color:inherit">离线 RL</a> 走到头：一条新数据都不收，旧数据里没见过的动作，算得再好也不能信。</span></div>
     <div><b>自然梯度和共轭梯度</b><span>到这里为止。参数一多就太贵，第11层的 PPO 就是为了省掉这一套。</span></div>
   </div>
 </div>
@@ -158,7 +158,7 @@
     <a href="branch-mcts.html"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯；井字棋里看树怎么长歪，再和它下四子棋。<em>第 04 讲，接在第3层后面。</em></span></a>
     <a href="branch-ddpg.html"><b>支线</b><span><i>连续动作：DDPG</i>：两关节机械臂，Actor 直接说使多大劲，沿着 Critic 那座山往上挪；和切成格子的 DQN、PPO 比。<em>第 15、21 讲，接在第9层后面。</em></span></a>
     <a href="branch-imitation.html"><b>支线</b><span><i>模仿学习和逆向 RL</i>：照抄老司机，走偏一点就越错越远，DAgger 怎么治；从园丁的脚印反推他在意什么，换张地图照样会走。<em>第 14 讲，接在第7层后面。</em></span></a>
-    <p class="soon"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只用旧数据，压住数据外动作的 Q 值。<em>第 16–18 讲，接在第7层后面。</em></span></p>
+    <a href="branch-offline.html"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
   </div>
 </div>
 </div></section>

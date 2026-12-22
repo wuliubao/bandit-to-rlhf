@@ -26,8 +26,9 @@
 | 支线 | [MCTS](https://wuliubao.github.io/bandit-to-rlhf/branch-mcts.html) | 接在第3层后面。知道规则、局面却多得算不完，就从眼前往前搜。井字棋的一个局面：乱走的胜率会挑错，试得越多越错；把试过的走法记成一棵树，选择、扩展、模拟、回溯一次看一个动作，看树往有希望的一边长歪，和标准答案对照。最后和它下一盘四子棋 |
 | 支线 | [连续动作：DDPG](https://wuliubao.github.io/bandit-to-rlhf/branch-ddpg.html) | 接在第9层后面。两关节机械臂够目标，每个关节使多大劲是 −1 到 1 的数，挑不出最大的。Critic 猜的分画成一座山，Actor 是山上的绿球，沿着 ∂Q/∂a 往上挪；影子网络每次只跟 1%，拿掉它，猜的分会飞到几十万。和切成格子的 DQN、PPO、TD3 比，最后自己放目标 |
 | 支线 | [模仿学习和逆向 RL](https://wuliubao.github.io/bandit-to-rlhf/branch-imitation.html) | 接在第7层后面。没有分数，只有高手的示范。悬空的弯路上照抄老司机，题都做对了，自己开却越错越远；DAgger 让学生开、老师在旁边标，几轮就好；示范时推他一把，一圈就够。花园里只看园丁的脚印，用最大熵反推出每种地面值多少分，换一张地图照样会走，照抄的就不行 |
+| 支线 | [离线强化学习：BCQ 和 CQL](https://wuliubao.github.io/bandit-to-rlhf/branch-offline.html) | 接在第7层后面，也用到支线 模仿学习里的照抄。悬空的石廊上走过两拨人，一拨从西门去北亭，一拨从南码头去东塔，只有东塔有分，没有人从西门走到过东塔。只看旧记录、不许再试：照抄跟着人多的上了北亭；直接套第7层的 DQN，没人走过的方向猜得最高，分滚到几十上百，一走就掉下去；BCQ 不许挑没人走过的，CQL 把没人走过的分压低，两拨人的路就接起来了 |
 
-后面还有一条支线（离线强化学习）。完整路线和每层的设计在 [docs/plan.md](docs/plan.md)，排法参照极客时间《强化学习快速入门与实战》和强化学习 3D 实验台。
+主线、汇总层和四条支线都做完了。完整路线和每层的设计在 [docs/plan.md](docs/plan.md)，排法参照极客时间《强化学习快速入门与实战》和强化学习 3D 实验台。
 
 ## 风格和组件库
 
@@ -77,6 +78,8 @@ python ddpg.py         # 支线 DDPG：默认设置 1 万步，γ = 0.99 用和�
 python ddpg_compare.py # 支线 DDPG：同一条机械臂，和切成格子的 DQN、PPO、TD3，还有拿掉一样零件的几种比（需要 NumPy，几分钟；后面的数字是跑几个种子）
 python imitation.py    # 支线 模仿学习：照抄、推一把、换成雷达、DAgger 四轮，花园反推再换图，各 3 个种子（需要 NumPy，半分钟左右；后面的数字是跑几个种子）
 python imitation_stats.py road  # 支线 模仿学习：20 组随机数的统计，road、dagger、garden 三部分分开跑（需要 NumPy，几十秒到十分钟）
+python offline.py      # 支线 离线强化学习：照抄、离线 DQN、BCQ、CQL，各 3 个种子（需要 NumPy，半分钟左右；后面的数字是跑几个种子）
+python offline_stats.py main    # 支线 离线强化学习：20 组随机数的统计，main、knobs、data、eyes、bold 五部分分开跑（需要 NumPy，每部分两三分钟到十来分钟）
 ```
 
 `ref/ddpg_torch.py` 是支线 DDPG 页面里那段 PyTorch 代码，能直接跑。`ref/layer12_torch.py` 和 `ref/layer13_torch.py` 是第12、13层页面里那几段 PyTorch 代码的底子，接在它们后面就能跑。

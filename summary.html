@@ -259,7 +259,7 @@
     <a href="branch-mcts.html"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯；井字棋里看树怎么长歪，再和它下四子棋。<em>第 04 讲，接在第3层后面。</em></span></a>
     <a href="branch-ddpg.html"><b>支线</b><span><i>连续动作：DDPG</i>：两关节机械臂，Actor 直接说使多大劲，沿着 Critic 那座山往上挪；和切成格子的 DQN、PPO 比。<em>第 15、21 讲，接在第9层后面。</em></span></a>
     <a href="branch-imitation.html"><b>支线</b><span><i>模仿学习和逆向 RL</i>：照抄老司机，走偏一点就越错越远，DAgger 怎么治；从园丁的脚印反推他在意什么，换张地图照样会走。<em>第 14 讲，接在第7层后面。</em></span></a>
-    <p class="soon"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只用旧数据，压住数据外动作的 Q 值。<em>第 16–18 讲，接在第7层后面。</em></span></p>
+    <a href="branch-offline.html"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
   </div>
 </div>
 </div></section>
@@ -345,7 +345,7 @@ function testR(L){let G=0;for(let k=1;k<=20;k++)G+=walkR(L,k).G;return G/20}
 /* 走满 every 步的那一局结束时考一次 */
 function* raceR(L,N,every=1000){L.ex=L.ex||[];let i=0;while(L.steps<N||L.cur){const x=rollR(L);if(x.end&&L.steps>=every*(L.ex.length+1)){const g=testR(L);while(L.steps>=every*(L.ex.length+1))L.ex.push(g)}if(++i%16===0)yield x}}
 /* ---------- 引擎到此为止；下面是页面 ---------- */
-const URLS=["layer0-bandit.html","layer1-explore.html","layer2-mdp.html","layer3-dp.html","layer4-mc-td.html","layer5-q-sarsa.html","layer6-linear.html","layer7-dqn.html","layer8-reinforce.html","layer9-actor-critic.html","layer10-trpo.html","layer11-ppo.html","layer12-rlhf.html","layer13-dpo-grpo.html","branch-mcts.html","branch-ddpg.html","branch-imitation.html"];   // 每层页面的链接
+const URLS=["layer0-bandit.html","layer1-explore.html","layer2-mdp.html","layer3-dp.html","layer4-mc-td.html","layer5-q-sarsa.html","layer6-linear.html","layer7-dqn.html","layer8-reinforce.html","layer9-actor-critic.html","layer10-trpo.html","layer11-ppo.html","layer12-rlhf.html","layer13-dpo-grpo.html","branch-mcts.html","branch-ddpg.html","branch-imitation.html","branch-offline.html"];   // 每层页面的链接
 const LC={base:'#F0F9FF',val:'#38BDF8',pol:'#A78BFA',llm:'#00F2A9',side:'#F97316'},lineOf=k=>k<5?'base':k<8?'val':k<12?'pol':'llm';
 /* 十四层：上一步的毛病、怎么修、还剩什么、公式、看得见的数、四个小问题。数都来自各层页面和 docs/plan.md 里的统计 */
 const LV=[
@@ -407,7 +407,7 @@ bandit:{n:'多臂老虎机',k:1,l:'第0、1层',w:'没有“下一步”，记�
 dp:{n:'动态规划',k:3,l:'第3层',w:'规则知道、格子又数得完，坐着算就行，一步都不用走。',c:'规则写错一点，算出来的就跟着错。'},
 mcts:{n:'MCTS',k:14,l:'支线',w:'规则知道，可局面多得数不完，只好从眼前这一步往前搜，把力气花在看着有希望的分支上。下棋就是这样。支线里量过：同一个局面搜 500 遍，400 次全选对；不记成树，乱走 3,000 遍只有 3% 选对。',c:'每走一步都要现搜，慢；搜的遍数不够，会很有把握地走错。'},
 imi:{n:'模仿学习',k:16,l:'支线',w:'有高手的示范，先跟着学。第12层的有监督微调就是这一招。',c:'走偏一点，就到了高手没去过的地方，错会越滚越大。支线里量过：照抄十圈，还有 42% 的起点掉下路去；让学生开、老师在旁边标，四轮以后剩 1%。'},
-off:{n:'离线强化学习',k:-1,l:'支线，还没做',w:'只有旧记录，又不许试，只能从里面挑好的学。',c:'记录里没有的动作，分是瞎猜的，得压住。第13层的 DPO 也有这个毛病。'},
+off:{n:'离线强化学习',k:17,l:'支线',w:'只有旧记录，又不许试，只能从里面挑好的学。BCQ 不许挑没人走过的，CQL 把没人走过的分压低，能把两拨人的路接成一条。',c:'记录里没有的动作，分是瞎猜的。支线里量过：直接套 DQN，20 组没有一趟走到；CQL 接近 100%，可压得太重就变回照抄。第13层的 DPO 也有这个毛病。'},
 rlhf:{n:'RLHF',k:12,l:'第12层',w:'好坏只有人说得准，又能反复写，就学一个替人打分的，再用 PPO 去改。',c:'打分的有漏洞。第12层里不扣 KL，句句都是“月月月月看”。'},
 dpo:{n:'DPO',k:13,l:'第13层',w:'手里只有“两个挑一个”的标注，拿它直接改策略，最省事。',c:'第13层的小模型上，它 0.45，不如 PPO 的 0.71；学太久还会变坏。'},
 grpo:{n:'GRPO',k:13,l:'第13层',w:'对错能自动查，一道题又能做很多遍，互相比就行，奖励模型和 Critic 都省了。',c:'查的时候没写的，它一概不管。第13层里十句有七句带“月”。'},
@@ -430,7 +430,7 @@ const lay=()=>LV[Math.max(0,SEL)];
 const fSel=()=>lay().f;
 const STEPS=[
 {t:'全程总览',all:1,on:MAP,fo:['map'],kind:'map',L:[0,13],
- d:'十四层，画成一张地图。左边五座岛是基础；中间分成两条线：上面一条先学每个动作值多少，再挑最大的；下面一条直接学每个动作选多大概率。中间那道光是第9层接上的：走路的在策略线，打分的本事是从价值线借来的。右边两座把同样的零件用到大模型上。每座岛上摆着那一层的小模型，点一下，看它修了上一步的什么毛病。没有编号的四块小石头是支线，只剩离线强化学习还没做。',
+ d:'十四层，画成一张地图。左边五座岛是基础；中间分成两条线：上面一条先学每个动作值多少，再挑最大的；下面一条直接学每个动作选多大概率。中间那道光是第9层接上的：走路的在策略线，打分的本事是从价值线借来的。右边两座把同样的零件用到大模型上。每座岛上摆着那一层的小模型，点一下，看它修了上一步的什么毛病。没有编号的四块小石头是支线，也能点。',
  f:()=>SEL<0?['\\text{价值线：学 }Q(s,a)\\text{，挑最大的}','\\text{策略线：学 }\\pi(a|s)\\text{，照概率抽}']:fSel(),
  fw:'前四步沿着地图走一遍，第 5 步看四个念头怎么一路变样，第 6 步让七种学法在同一条路上一起跑，第 7 步帮你挑一个。'},
 {t:'基础：从选一次到走一串',on:MAP,fo:['L0'],kind:'map',L:[0,4],
@@ -455,7 +455,7 @@ const STEPS=[
 {t:'我该用哪个：一路问下去',on:TREE,fo:['tree'],kind:'tree',
  d:'从左边第一块石头开始，每到一个岔路口回答一个问题，就能走到一种学法。也可以挑一个现成的例子，看小球怎么走。这张图是经验之谈，不是定理：每个答案下面写了为什么，也写了要小心什么，凡是在这套课里量过的，都标了数。',
  f:()=>['\\text{先问问题长什么样，再挑学法}'],
- fw:'汇总层到这里结束。支线接着讲图上那几个没有编号的答案，只剩离线强化学习还没做。'}
+ fw:'汇总层到这里结束。图上那几个没有编号的答案，四条支线里都讲了。'}
 ];
 const onAt=(g,i)=>STEPS[i].on.includes(g),st=()=>STEPS[cur],isRun=()=>!!st().run;
 const inL=k=>{const L=st().L;return !!L&&k>=L[0]&&k<=L[1]};
@@ -498,7 +498,7 @@ function panel(){
   $('#codeT').textContent=s.kind==='race'?'仓库里的 ref/summary.py，页面里跑的和它逐局一样。注释里是这一次的考试成绩，每 5,000 步一个。':s.kind==='tree'?'和 ref/summary.py 里的 choose() 一样，能直接调。高亮的是已经走过的岔路。':'每层最要紧的一两行，拼在一起看个脉络，不能直接跑；能跑的在仓库的 ref/ 里。# 后面的数字是第几层。';
 }
 const press=(sel,f)=>$$(sel).forEach(e=>{const on=f(e);e.classList.toggle('on',on);e.setAttribute('aria-pressed',on)});
-const openL=(k,t)=>`<a class="go" href="${URLS[k]}">${t||(k>13?'打开支线 '+['MCTS','DDPG','模仿学习'][k-14]:`打开第${k}层`)} →</a>`;
+const openL=(k,t)=>`<a class="go" href="${URLS[k]}">${t||(k>13?'打开支线 '+['MCTS','DDPG','模仿学习','离线强化学习'][k-14]:`打开第${k}层`)} →</a>`;
 /* 横着的柱子：看得见的数 */
 function bars(sv,B,dec,o={}){
   const vs=B.map(b=>b[1]),hi=Math.max(0,...vs),lo=Math.min(0,...vs),X0=128,X1=250,sc=v=>X0+(v-lo)/(hi-lo||1)*(X1-X0),H=B.length*26+4;
@@ -653,13 +653,13 @@ function showMap(){
 }
 const bits=L=>L.flatMap(I=>I.g.children.filter(m=>m.isMesh&&m.userData.mv));   // 石头面和上面的小模型都能点
 function hoverAt(e){
-  if(S.visible('map')){const h=S.pick(e,bits(E.isl.concat(E.sd)));if(!h)return null;const k=h.object.userData.mv.i;return k>=100?{html:k<103?`${SIDE[k-100][0]}：支线，点一下`:`${SIDE[k-100][0]}：支线，还没做`}:{html:`第${k}层 ${LV[k].n}，点一下看看`}}
+  if(S.visible('map')){const h=S.pick(e,bits(E.isl.concat(E.sd)));if(!h)return null;const k=h.object.userData.mv.i;return k>=100?{html:`${SIDE[k-100][0]}：支线，点一下`}:{html:`第${k}层 ${LV[k].n}，点一下看看`}}
   if(S.visible('tree')){const h=S.pick(e,bits(Object.values(E.nd)));if(!h)return null;const q=h.object.userData.mv.i;return {html:isLeaf(q)?`${LEAF[q].n}：${LEAF[q].l}`:QN[q].t}}
   if(S.visible('race')){const h=S.pick(e,E.rd.map(R=>R.ti));if(!h)return null;const L=RS[E.rd.findIndex(R=>R.ti===h.object)],i=h.instanceId,r=Math.floor(i/8),c=i%8;if(r===3&&c>0)return {html:c===7?'终点':'悬崖：−100，回到起点'};const p=[c+.5,r+.5],z=scores(L,p),q=policyOf(L,p);return {html:`${RN[L.kind]}，这块石板中间：<br>`+['↑','→','↓','←'].map((a,k)=>`${a} ${isQ(L.kind)?fmt(z[k],1):fmt(100*q[k],0)+'%'}`).join('　')}}
   return null;
 }
 function clickAt(e){
-  if(S.visible('map')){const h=S.pick(e,bits(E.isl.concat(E.sd)));if(!h)return;const k=h.object.userData.mv.i;if(k<100)pickIsle(k);else if(k<103)$('#status').innerHTML=['支线 MCTS：知道规则、局面又多得算不完时，从眼前往前搜。','支线 DDPG：动作是连续的数，挑不出最大，就沿着 Critic 的坡往上推。','支线 模仿学习：没有分数，只有高手的示范，先照抄，再从脚印里反推分。'][k-100]+'<br>'+openL(k-86)}
+  if(S.visible('map')){const h=S.pick(e,bits(E.isl.concat(E.sd)));if(!h)return;const k=h.object.userData.mv.i;if(k<100)pickIsle(k);else $('#status').innerHTML=['支线 MCTS：知道规则、局面又多得算不完时，从眼前往前搜。','支线 DDPG：动作是连续的数，挑不出最大，就沿着 Critic 的坡往上推。','支线 模仿学习：没有分数，只有高手的示范，先照抄，再从脚印里反推分。','支线 离线强化学习：只有旧记录，不许再试，没人走过的方向要么不许挑，要么把分压低。'][k-100]+'<br>'+openL(k-86)}
   else if(S.visible('tree')){const h=S.pick(e,bits(Object.values(E.nd)));if(!h)return;const q=h.object.userData.mv.i,i=PATHQ.indexOf(q);if(i>=0){PATHQ=PATHQ.slice(0,i+1);E.tb.stop();after()}else if(QN[nodeNow()]&&QN[nodeNow()].o.some(o=>o[1]===q))answer(q)}
 }
 function paint(){const k=st().kind;if(k==='map'||k==='thread')showMap();if(k==='race')drawRoads();if(k==='tree')showTree()}

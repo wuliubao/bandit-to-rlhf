@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>强化学习 支线 MCTS</title>
+<meta name="claude:search" content="强化学习支线：MCTS 蒙特卡洛树搜索。井字棋的一个局面，乱走的胜率会挑错，试得越多越错；把试过的走法记成一棵树，选择、扩展、模拟、回溯四个动作一次看一个，看树往有希望的一边长歪。带标准答案，400 次统计比 c 取多少、有没有树。最后和它下一盘四子棋。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=JetBrains+Mono:wght@400&family=Noto+Sans+SC:wght@400;600;900&family=Sofia+Sans+Condensed:wght@800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="nnviz/nnviz.css">
+<style>
+.seg{margin-top:10px}
+.fx math{font-size:15px}
+.lb.end{color:#7DD3FC;font-weight:600;font-size:15px}
+.lb.bad{color:#F97316;font-weight:600;font-size:14px}
+.inset{width:min(300px,58%)}
+.inset svg text{font:10px "Instrument Sans",system-ui,sans-serif}
+.key i.dot{border-radius:50%}
+.route{margin-top:clamp(28px,4vw,48px)}
+.route>p{color:var(--mute);margin:0 0 16px;max-width:72ch}
+.crs .soon b{color:#475569}
+.crs span a{display:inline;padding:0;border:0;border-radius:0;background:none;color:var(--acc);text-decoration:none;white-space:normal}
+.crs i{font-style:normal;color:var(--ink)}
+.crs em{font-style:normal;color:#64748B}
+.crs h3{margin:14px 0 0;font-size:13px;font-weight:600;letter-spacing:.12em;color:var(--mute)}
+.crs h3:first-child{margin-top:0}
+.crs a,.crs p{grid-template-columns:5.2em minmax(0,1fr)}
+.crs b{white-space:nowrap}
+@media (max-width:520px){.crs a,.crs p{grid-template-columns:4.3em minmax(0,1fr);gap:10px;padding:10px 12px}.crs b{font-size:18px}}
+.lb.act{color:#64748B;font-size:13px;font-weight:600}
+.lb.act.on{color:#00F2A9}
+.lb.g{color:#00F2A9;font-weight:600;font-size:14px}
+.lb.zi{font:900 23px/1 "Noto Sans SC",system-ui,sans-serif;color:#F8FAFC}
+.lb.zi.u{color:#94A3B8;font-weight:600}
+.lb.zi.n{color:#7DD3FC}
+.lb.zi.r{color:#F97316}
+.lb.zi.s{font-size:19px;font-weight:600}
+.lb.zi.on{color:#00F2A9}
+@media (max-width:520px){.lb.zi{font-size:14px}.lb.zi.s{font-size:12px}}
+.lb.il{text-align:center;font-size:13px;line-height:1.35;color:var(--ink)}
+.lb.il b{font:600 13px/1.35 "Noto Sans SC",sans-serif}
+.lb.il.sm{font-size:12px;color:#CBD5E1}
+.lb.il.rs{font-size:20px;font-weight:900}
+.lb.g.pl{font-size:15px;white-space:nowrap}
+.side .cap{color:var(--mute)}
+#cdL{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+#cdL button{display:grid;grid-template-columns:36px minmax(0,1fr) 40px 36px;gap:10px;align-items:center;width:100%;text-align:left;padding:8px 12px;font-size:13px;font-weight:400;height:auto}
+#cdL button.on{border-color:#00F2A9;background:rgba(0,242,169,.07)}
+#cdL i{height:12px;background:#1E293B;border-radius:2px;overflow:hidden}
+#cdL u{display:block;height:100%;background:#38BDF8}
+#cdL em{font-style:normal;font-variant-numeric:tabular-nums;text-align:right;color:var(--ink)}
+#cdL b{font-weight:600;font-size:12px;text-align:right;color:#00F2A9}
+#cdL b.l{color:#F97316}#cdL b.d,#cdL b.w{color:#38BDF8}
+.tabs{display:flex;flex-wrap:wrap;gap:8px}
+.tabs button{font-size:13px;padding:8px 11px}
+.tabs button.on{border-color:#00F2A9;background:rgba(0,242,169,.07);color:#00F2A9}
+.tabs button:disabled,.btns button:disabled{opacity:.4;cursor:default}
+#stT{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}
+#stT th,#stT td{text-align:left;padding:5px 0;border-bottom:1px solid var(--line,#1E293B);font-weight:400;color:#CBD5E1}
+#stT th{color:var(--mute);font-size:12px}
+#stT b{color:#00F2A9;font-weight:600}
+.phs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-bottom:12px}
+.phs span{text-align:center;font-size:13px;padding:7px 0;border-radius:6px;background:#0F172A;color:var(--mute);border:1px solid var(--line,#1E293B)}
+.phs span.on{color:#00F2A9;border-color:#00F2A9}
+.cols7{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-bottom:12px}
+.cols7 button{min-width:0;padding:10px 0;font-size:15px;font-weight:600}
+.cols7 button:disabled{opacity:.4;cursor:default}
+#c4P{font-size:14px;color:#CBD5E1}
+@media (max-width:520px){.lb.il,.lb.il b{font-size:10px}.lb.il .nm{display:none}.lb.il.sm{font-size:9px}.lb.g{font-size:11px}.lb.g.pl{font-size:12px}.lb.il.rs{font-size:16px}}
+</style>
+</head>
+<body>
+<header class="band"><div class="in">
+<h1>支线：MCTS</h1>
+<p>知道规则，局面却多得算不完，怎么办？只从眼前这一步往前搜，把力气花在看着有希望的走法上。选择、扩展、模拟、回溯，四个动作来回做，就是 AlphaGo 用的那棵树。最后和它下一盘四子棋。这条支线接在第3层后面，也用到第1层的 UCB。</p>
+</div></header>
+
+<section class="band main"><div class="in">
+<div class="viz">
+  <div class="stage" id="stage"><div class="load" id="load">正在加载 3D 视图…</div></div>
+  <div class="bar">
+    <button type="button" id="prev">← 上一步</button>
+    <button type="button" id="play" class="pri">播放讲解</button>
+    <button type="button" id="next">下一步 →</button>
+    <button type="button" id="ov">总览</button>
+    <div class="dots" id="dots"></div>
+  </div>
+  <p class="key"><i style="background:#38BDF8"></i>方块是蓝方 <i class="dot" style="background:#F97316"></i>圆柱是橙方 · 树上的点越蓝，对蓝方越好，越橙，对橙方越好，发暗是差不多 · 枝越粗，走过越多遍 · <i style="background:var(--acc)"></i>正在走的这一条路。棋盘和树都能直接点，拖动可以转着看。</p>
+  <div class="ctrl">
+    <div class="rd"><div class="big"><span id="l1"></span><output id="r1">—</output></div><div><span id="l2"></span><output id="r2">—</output></div><div><span id="l3"></span><output id="r3">—</output></div><div><span id="l4"></span><output id="r4">—</output></div></div>
+    <div id="cF" hidden><div class="btns"><button type="button" class="pri" id="bF1">乱走一盘看看</button><button type="button" id="bFlat">一直乱走</button><button type="button" id="bFR">重来</button></div></div>
+    <div id="cS" hidden>
+      <div class="phs" aria-hidden="true"><span data-pp="1">选择</span><span data-pp="2">扩展</span><span data-pp="3">模拟</span><span data-pp="4">回溯</span></div>
+      <div class="btns"><button type="button" class="pri" id="bPhase">下一个动作</button><button type="button" id="bOne">做完这一遍</button><button type="button" id="bTen">再试 10 遍</button><button type="button" id="bSR">重来</button></div>
+    </div>
+    <div id="cG" hidden><div class="btns"><button type="button" class="pri" id="bGrow">继续搜</button><button type="button" id="bGR">重来</button></div>
+      <div class="seg" role="group" aria-label="快慢"><span>快慢</span><button type="button" data-sp="1">快</button><button type="button" data-sp="0">慢</button></div></div>
+    <div id="cD"><div class="seg" role="group" aria-label="局面"><span>局面</span><button type="button" data-ps="0">守和</button><button type="button" data-ps="1">一步定胜负</button><button type="button" data-ps="2">藏得深</button></div><div class="seg" role="group" aria-label="随机数"><span>随机数</span><button type="button" data-sd="1">1</button><button type="button" data-sd="2">2</button><button type="button" data-sd="3">3</button><button type="button" data-sd="4">4</button><button type="button" data-sd="5">5</button></div></div>
+    <div id="cC"><div class="seg" role="group" aria-label="c"><span>c</span><button type="button" data-cc="0">0</button><button type="button" data-cc="1">0.5</button><button type="button" data-cc="2">√2</button><button type="button" data-cc="3">5</button></div></div>
+    <div id="cX" hidden>
+      <div class="cols7" role="group" aria-label="往第几列落子"><button type="button" data-col="0" aria-label="第 1 列">1</button><button type="button" data-col="1" aria-label="第 2 列">2</button><button type="button" data-col="2" aria-label="第 3 列">3</button><button type="button" data-col="3" aria-label="第 4 列">4</button><button type="button" data-col="4" aria-label="第 5 列">5</button><button type="button" data-col="5" aria-label="第 6 列">6</button><button type="button" data-col="6" aria-label="第 7 列">7</button></div>
+      <div class="btns"><button type="button" class="pri" id="bNew">新的一盘</button><button type="button" id="bUndo">悔一步</button><button type="button" id="bHelp">让它替我走</button></div>
+      <div class="seg" role="group" aria-label="每手搜"><span>每手搜</span><button type="button" data-sm="100">100 遍</button><button type="button" data-sm="1000">1,000 遍</button><button type="button" data-sm="10000">1 万遍</button></div><div class="seg" role="group" aria-label="先走"><span>先走</span><button type="button" data-me="1">你</button><button type="button" data-me="2">它</button></div>
+    </div>
+    <div><p class="status" id="status" style="margin-top:0"></p></div>
+  </div>
+  <div class="code">
+    <div class="ch"><b>代码</b><span>和仓库里的 ref/mcts.py 逐次一样，能直接跑；绿色的注释是页面上现在的数</span></div>
+    <pre id="code" aria-label="MCTS 的 Python 代码"></pre>
+  </div>
+</div>
+<aside class="panel">
+  <div class="cnt" id="cnt">总览</div>
+  <h2 id="st">全程总览</h2>
+  <p id="sd"></p>
+  <div class="fx" id="sf"></div>
+  <div class="side" id="w0" hidden>
+    <svg id="cntS" viewBox="0 0 300 86" role="img" aria-label="三种棋各有多少个局面"></svg>
+    <p class="cap">三种棋各有多少个局面。柱子每长一格是翻十倍，围棋那根要是按真的比例画，画不下。</p>
+  </div>
+  <div class="side" id="w1" hidden>
+    <ol id="cdL"></ol>
+    <p id="cdN" class="cap"></p>
+    <svg id="cdC" viewBox="0 0 300 152" role="img" aria-label="不带树，试多少遍时有多少次选对" hidden></svg>
+  </div>
+  <div class="side" id="w2" hidden>
+    <div class="tabs" id="slT" role="group" aria-label="看哪一次挑"></div>
+    <svg id="slS" viewBox="0 0 300 160" role="img" aria-label="每一枝的平均分和补贴" style="margin-top:10px"></svg>
+    <p id="slN" class="cap"></p>
+  </div>
+  <div class="side" id="w3" hidden>
+    <svg id="stS" viewBox="0 0 300 144" role="img" aria-label="这一遍从头到尾的棋盘"></svg>
+    <p id="stR"></p>
+    <table id="stT" hidden></table>
+  </div>
+  <div class="side" id="w4" hidden>
+    <svg id="gwS" viewBox="0 0 300 148" role="img" aria-label="六种走法各走过多少遍、平均分和标准答案"></svg>
+    <p class="cap">走过几遍，平均分，标准答案。下面是换 400 组随机数各搜一次，试到这么多遍时，<b>有多少次选对</b>；虚线是现在试到哪了。</p>
+    <svg id="gwC" viewBox="0 0 300 152" role="img" aria-label="不同的 c 和不带树，试多少遍时有多少次选对"></svg>
+  </div>
+  <div class="side" id="w5" hidden>
+    <svg id="c4S" viewBox="0 0 300 112" role="img" aria-label="每一列走过几遍和平均分"></svg>
+    <p id="c4N" class="cap"></p>
+    <p id="c4P"></p>
+    <p class="cap" style="margin-top:14px">让它自己和自己下，每行 200 盘，轮流先走，左边那一方的得分率：</p>
+    <svg id="c4V" viewBox="0 0 300 172" role="img" aria-label="不同设定对打的得分率"></svg>
+  </div>
+  <p class="fw" id="fw"></p>
+</aside>
+</div></section>
+
+<section class="band flow"><div class="in">
+<div class="cols2">
+<div>
+  <h2>四个小实验</h2>
+  <ol class="tries">
+    <li><span><b>c = 0，只看平均分</b>第 5 组随机数里，它一头扎进右中。平均分一路掉到接近 0，它还是不换：别的五枝开头各试了一遍，都输了，记的都是 0 分，没有补贴，就再也没人去。换 400 组随机数，搜 3,000 遍也只有 49% 选对，和搜 300 遍差不多。</span><button type="button" data-try="5:0:0">设好这个场景</button></li>
+    <li><span><b>c = 5，到处都试</b>补贴给得太多，坏的走法也反复去试。搜 500 遍只有 35% 选对，1,000 遍 69%，到 1,500 遍才差不多全对，400 次里错 1 次。</span><button type="button" data-try="1:0:3">设好这个场景</button></li>
+    <li><span><b>藏得深的陷阱</b>这个局面，左上和左下看着很好，要到好几步以后才输。搜 500 遍，400 次里一次都没选对；1,000 遍 11%，1,500 遍才全对。遍数不够的时候，它错得很有把握。换成 c = 0.5，搜 500 遍就有 95%。</span><button type="button" data-try="1:2:2">设好这个场景</button></li>
+    <li><span><b>四子棋，每手只搜 100 遍</b>它看得浅，先拿它练手。随便摆 400 个局面，对手下一步就能连成四颗，它有 105 次没去堵；每手 1,000 遍的只漏了 11 次。</span><button type="button" data-try="c4:100">设好这个场景</button></li>
+  </ol>
+  <p class="note">选对的比例都是换 400 组随机数各搜一次数出来的，四子棋的得分率是各下 200 盘，轮流先走。c = √2 是教科书上的数，没有为这几个局面调过；四子棋里 c = 0.5 反而更强，所以 c 是要自己试的。四子棋早在 1988 年就被算清楚了：先走的人从中间那列开始，每步都走对就一定赢。这里的树没有那么厉害，每手 1 万遍，自己和自己下 100 盘，先走的只赢了 66 盘。每一手都从头搜，没有把上一手的树接着用，真正的下棋程序会接着用。整页的计算都在你的浏览器里。</p>
+</div>
+<div>
+  <h2>这些零件从哪来</h2>
+  <div class="parts">
+    <div><b>会走就行的规则</b><span>第3层要一张转移概率表 P，这里只要能问一句“走这一步会怎样”。</span></div>
+    <div><b>平均分加补贴</b><span>第1层的 UCB 原样搬来，每个点都是一台小小的老虎机。</span></div>
+    <div><b>走到底再打分</b><span>第4层的蒙特卡洛，名字里的“蒙特卡洛”就是它。</span></div>
+    <div><b>两张网络</b><span>AlphaZero 用第8层的 π 决定先试哪几步，用第9层的 V 代替乱走。</span></div>
+  </div>
+  <h2 style="margin-top:36px">这棵树后来</h2>
+  <div class="parts">
+    <div><b>2006 年 UCT</b><span>把老虎机的 UCB 用到树上的每个点，就是这一页的做法。</span></div>
+    <div><b>2016 年 AlphaGo</b><span>先学人的棋谱，猜哪几步值得先试；到了新的点，网络估的分和乱走的结果各占一半。</span></div>
+    <div><b>2017 年 AlphaZero</b><span>不看人的棋谱，也不乱走了。自己和自己下，拿树搜出来的走法回头教网络，网络再让树搜得更准。</span></div>
+    <div><b>2019 年 MuZero</b><span>连规则也不告诉它，自己学一个能往前推演的模型，在那个模型里搜。</span></div>
+  </div>
+</div>
+</div>
+<div class="route">
+  <h2>强化学习这条线</h2>
+  <p>按强化学习自己的脉络排，参照《强化学习快速入门与实战》和 3D 实验台：先一步决策，再一串决策；先价值方法，再策略方法，最后到大模型。每一层只多一两个零件。</p>
+  <div class="crs">
+    <h3>基础：从一步决策到一串决策</h3>
+    <a href="layer0-bandit.html"><b>第0层</b><span><i>多臂老虎机</i>：Q ← Q + α(r − Q)，ε-贪心，5 座岛。<em>第 05 讲。</em></span></a>
+    <a href="layer1-explore.html"><b>第1层</b><span><i>更聪明的探索：UCB 和汤普森采样</i>：不确定性加分、钟形信念和抽样，同一排岛，比谁的后悔值涨得慢。<em>第 05 讲 · 实验台「汤普森采样」。</em></span></a>
+    <a href="layer2-mdp.html"><b>第2层</b><span><i>一串决策：MDP 和回报</i>：状态、转移、折扣 γ，G = r₁ + γr₂ + γ²r₃ + …，回报取平均是价值 V(s)，一条石板走廊。<em>第 01 讲。</em></span></a>
+    <a href="layer3-dp.html"><b>第3层</b><span><i>知道规则就能算：动态规划</i>：贝尔曼方程、策略评估和改进、策略迭代、价值迭代，课程那张 3 × 4 网格。<em>第 01、04 讲。</em></span></a>
+    <a href="layer4-mc-td.html"><b>第4层</b><span><i>不知道规则就去试：蒙特卡洛和 TD</i>：走完倒着算回报 vs 走一步就自举，TD 误差 δ，偏差和方差，还是那张网格。<em>第 02、04 讲。</em></span></a>
+    <h3>价值线：从 Q 表到神经网络</h3>
+    <a href="layer5-q-sarsa.html"><b>第5层</b><span><i>边走边学怎么走：Q-learning 和 SARSA</i>：每格四根 Q 小柱，目标取下一格最大的 Q 还是下一步真正要做的那个，悬崖边学出两条路。<em>第 02 讲 · 实验台「Q-learning 石柱」。</em></span></a>
+    <a href="layer6-linear.html"><b>第6层</b><span><i>表存不下：线性近似</i>：地面变滑，位置是两个实数；32 个特征 φ(s)，Q(s, ·) = Wφ(s)，更新是外积 αδφᵀ，讲泛化和特征宽度。<em>第 02 讲。</em></span></a>
+    <a href="layer7-dqn.html"><b>第7层</b><span><i>DQN：让网络自己学特征</i>：两个数进、32 个 ReLU、四个 Q 出，反向传播一步改两层；经验回放、目标网络，拿掉目标网络 Q 值会炸；max 的高估和 Double。<em>第 02、06 讲 · 实验台「DQN 神经网络」。</em></span></a>
+    <h3>策略线：直接学策略</h3>
+    <a href="layer8-reinforce.html"><b>第8层</b><span><i>直接学概率：REINFORCE</i>：同样的 32 个特征，输出过 softmax 变成四个方向的概率；走完一局倒着算回报 G，∇log π · G 推一把，就是按回报加权的交叉熵；一局估出来的坡度有多抖。<em>第 07 讲。</em></span></a>
+    <a href="layer9-actor-critic.html"><b>第9层</b><span><i>请一个打分的：Actor-Critic</i>：多一行 32 个数估 V(s)，TD 误差 r + V(s′) − V(s) 就是优势，同一个优势教 Actor 和 Critic，每 32 步学一次，不用等走完；GAE 的 λ 在两头之间调，看偏差和方差。<em>第 03、08 讲。</em></span></a>
+    <a href="layer10-trpo.html"><b>第10层</b><span><i>每次只许改这么多：重要性采样和 TRPO</i>：乘上概率比 π新 / π旧，同一批 128 步能反复学，可是会学过头；用 KL 量新旧走法差多远，自然梯度挑方向，步长和回退保证不超过 δ。<em>第 09、10 讲。</em></span></a>
+    <a href="layer11-ppo.html"><b>第11层</b><span><i>改够了就停：PPO</i>：概率比改到 1 ± ε 就不再给好处，一行裁剪换掉自然梯度和来回查，同一批放心反复学；石板路上和 TRPO 比，再换成小车立杆和两张小网络。<em>第 11 讲 · 实验台「PPO 裁剪曲面」。</em></span></a>
+    <h3>大模型时代</h3>
+    <a href="layer12-rlhf.html"><b>第12层</b><span><i>照着人的喜好改：RLHF</i>：一个 3 万参数的小模型写诗，先跟着人写的学，再从“两句挑一句”学出奖励模型，最后用 PPO 一个字一步去改；奖励里扣 KL，不扣就会钻空子。<em>第 13 讲。</em></span></a>
+    <a href="layer13-dpo-grpo.html"><b>第13层</b><span><i>各省一样：DPO 和 GRPO</i>：DPO 不学奖励模型，拿标注对直接改策略；GRPO 不要 Critic，同一个上句写八句互相比；奖励能用规矩算时，奖励模型也不要了。<em>第 11、12 讲。</em></span></a>
+    <a href="summary.html"><b>汇总层</b><span><i>算法地图</i>：十四层走一遍，每一步修了上一步的什么毛病；四个念头怎么一路变样；七种学法在同一条路上一起跑；再回答几个问题挑一种。<em>全课 · 算法选型速查。</em></span></a>
+    <h3>支线：现实里的难题（可以穿插着做）</h3>
+    <p class="here"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯；井字棋里看树怎么长歪，再和它下四子棋（这一页）。<em>第 04 讲，接在第3层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>连续动作：DDPG</i>：确定性策略，沿 Q 对动作的梯度走，两关节机械臂。<em>第 15、21 讲，接在第9层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>模仿学习和逆向 RL</i>：行为克隆、DAgger、从专家示范反推奖励。<em>第 14 讲，接在第7层后面。</em></span></p>
+    <p class="soon"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只用旧数据，压住数据外动作的 Q 值。<em>第 16–18 讲，接在第7层后面。</em></span></p>
+  </div>
+</div>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="nnviz/nnviz.js"></script>
+<script src="mvworld/mvworld.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const fmt=NV.fmt,tx=NV.tx,live=NV.live,par=v=>v<0?`(${tx(v)})`:tx(v);
+const int=v=>Math.round(v).toLocaleString('en-US').replace(/-/,'−');
+
+const STAT={"T":[10,20,30,50,70,100,150,200,300,400,500,700,1000,1500,2000,3000],"pos":[{"s":"201000020","R":{"tree":[0.13,0.168,0.168,0.285,0.28,0.35,0.455,0.588,0.91,0.995,1,1,1,1,1,1],"c0":[0.18,0.217,0.268,0.328,0.378,0.44,0.463,0.475,0.477,0.485,0.485,0.485,0.487,0.485,0.487,0.487],"c05":[0.15,0.23,0.25,0.345,0.417,0.568,0.79,0.927,0.998,1,1,1,1,1,1,1],"c5":[0,0,0.128,0.107,0.158,0.172,0.2,0.235,0.237,0.295,0.352,0.38,0.693,0.998,1,1],"flat":[0.145,0.185,0.168,0.207,0.23,0.255,0.247,0.233,0.24,0.235,0.205,0.193,0.158,0.102,0.07,0.03]}},{"s":"021200000","R":{"tree":[0.105,0.19,0.21,0.307,0.367,0.458,0.573,0.655,0.875,0.99,0.998,1,1,1,1,1],"c0":[0.203,0.253,0.29,0.343,0.36,0.36,0.365,0.365,0.365,0.365,0.367,0.365,0.365,0.365,0.365,0.365],"c05":[0.147,0.228,0.265,0.325,0.415,0.517,0.698,0.743,0.815,0.843,0.873,0.905,0.922,0.948,0.97,0.975],"c5":[0,0.007,0.177,0.172,0.225,0.302,0.338,0.367,0.395,0.51,0.468,0.53,0.623,0.78,0.995,1],"flat":[0.172,0.172,0.195,0.258,0.335,0.36,0.338,0.38,0.318,0.372,0.365,0.343,0.34,0.333,0.328,0.258]}},{"s":"020102000","R":{"tree":[0.21,0.193,0.165,0.145,0.107,0.075,0.045,0.01,0,0,0,0,0.107,1,1,1],"c0":[0.223,0.287,0.263,0.32,0.347,0.383,0.41,0.435,0.443,0.445,0.45,0.45,0.45,0.45,0.45,0.45],"c05":[0.24,0.24,0.188,0.195,0.193,0.212,0.3,0.383,0.69,0.87,0.953,0.98,0.993,1,1,1],"c5":[0.212,0.21,0.083,0.152,0.113,0.065,0.028,0.015,0.007,0,0,0,0,0,0,0],"flat":[0.235,0.175,0.182,0.13,0.145,0.125,0.055,0.033,0.01,0.003,0.003,0.003,0,0,0,0]}}]};   // 400 组随机数，试到这么多遍时有多少次选对
+/* ---------- 两盘棋（和 ref/mcts.py 对应，随机数用 NV.rng） ---------- */
+const GAMES={ttt:{W:3,H:3,K:3,drop:false},c4:{W:7,H:6,K:4,drop:true}},RAY=[[1,0],[0,1],[1,1],[1,-1]];   // drop：棋子往下落，走法就是第几列
+class Board{
+  constructor(g,s,turn){this.g=g;this.b=new Uint8Array(g.W*g.H);this.h=new Uint8Array(g.W);this.turn=turn||1;this.over=0;this.n=0;if(s)[...s].forEach((c,i)=>{if(c!=='0'){this.b[i]=+c;this.h[i%g.W]++;this.n++}})}
+  copy(){const c=new Board(this.g);c.b.set(this.b);c.h.set(this.h);c.turn=this.turn;c.over=this.over;c.n=this.n;return c}
+  legal(){const {W,H,drop}=this.g,r=[];if(drop){for(let c=0;c<W;c++)if(this.h[c]<H)r.push(c)}else for(let i=0;i<W*H;i++)if(!this.b[i])r.push(i);return r}
+  play(m){const {W,H,K,drop}=this.g,b=this.b,p=this.turn,i=drop?this.h[m]*W+m:m,c=i%W,r=(i-c)/W;b[i]=p;this.h[c]++;this.n++;
+    for(const [dx,dy] of RAY){let k=1;for(const s of [1,-1]){let x=c+s*dx,y=r+s*dy;while(x>=0&&x<W&&y>=0&&y<H&&b[y*W+x]===p){k++;x+=s*dx;y+=s*dy}}if(k>=K){this.over=p;break}}
+    if(!this.over&&this.n===W*H)this.over=3;this.turn=3-p;return i}
+}
+const score=(over,who)=>over===3?.5:over===who?1:0;                       // 赢 1 分，和 0.5 分，输 0 分
+/* ---------- MCTS：树上的一个点记着被走过几次 n、走进来的那一方一共得了几分 w ---------- */
+const newNode=(b,mv,up)=>({mv,up,who:3-b.turn,over:b.over,left:b.over?[]:b.legal(),kids:[],n:0,w:0});
+const ucb=(k,c)=>k.w/k.n+c*Math.sqrt(Math.log(k.up.n)/k.n);
+function select(root,b,c){let v=root;while(!v.left.length&&v.kids.length){let best=null,u=-1;for(const k of v.kids){const x=ucb(k,c);if(x>u){u=x;best=k}}v=best;b.play(v.mv)}return v}
+function expand(v,b,r){if(!v.left.length)return v;const m=v.left.splice(Math.floor(r()*v.left.length),1)[0];b.play(m);const k=newNode(b,m,v);v.kids.push(k);return k}
+function rollout(b,r){const ms=[];while(!b.over){const L=b.legal(),m=L[Math.floor(r()*L.length)];b.play(m);ms.push(m)}return ms}
+function backup(v,over){for(;v;v=v.up){v.n++;v.w+=score(over,v.who)}}
+function simulate(root,b0,c,r){const b=b0.copy(),leaf=select(root,b,c),v=expand(leaf,b,r),roll=rollout(b,r);backup(v,b.over);return {leaf,v,roll,over:b.over}}
+const best=root=>root.kids.reduce((a,k)=>k.n>a.n||(k.n===a.n&&k.mv<a.mv)?k:a);   // 最后走次数最多的那一步
+function mcts(b,sims,c,seed){const r=typeof seed==='function'?seed:NV.rng(seed),root=newNode(b,-1,null);for(let t=0;t<sims;t++)simulate(root,b,c,r);return root}
+/* 不带树：每一步轮流乱走到底，记平均分 */
+const newFlat=(b,seed)=>({b,r:NV.rng(seed),ms:b.legal(),n:b.legal().map(()=>0),w:b.legal().map(()=>0),t:0});
+function flatOnce(F){const i=F.t++%F.ms.length,b=F.b.copy();b.play(F.ms[i]);const roll=rollout(b,F.r);F.n[i]++;F.w[i]+=score(b.over,F.b.turn);return {i,roll,over:b.over}}
+const flatBest=F=>{let k=0;F.ms.forEach((_,j)=>{if(F.w[j]/F.n[j]>F.w[k]/F.n[k])k=j});return F.ms[k]};
+/* 标准答案：把后面所有走法走完（第3层的办法），只有井字棋这么小才做得到 */
+const EXACT=new Map();
+function exact(b){if(b.over)return score(b.over,b.turn);const k=b.b.join('')+b.turn;if(EXACT.has(k))return EXACT.get(k);let v=0;for(const m of b.legal()){const c=b.copy();c.play(m);v=Math.max(v,1-exact(c))}EXACT.set(k,v);return v}
+const ODDS=new Map();   // 双方都乱走，who 平均得几分
+function odds(b,who){if(b.over)return score(b.over,who);const k=b.b.join('')+b.turn+who;if(ODDS.has(k))return ODDS.get(k);const L=b.legal();let v=0;for(const m of L){const c=b.copy();c.play(m);v+=odds(c,who)/L.length}ODDS.set(k,v);return v}
+/* ---------- 步骤 ---------- */
+let cur=0,S=null,timers=[],playing=false,quiet=false,training=false,goalN=500,acc=0;
+const S2=Math.SQRT2,CN=['左上','上中','右上','左中','中心','右中','左下','下中','右下'],WHO=['','蓝方','橙方'];
+const POS=[{n:'守和',s:'201000020',d:'走错一步就输，走对了能守成和棋。'},{n:'一步定胜负',s:'021200000',d:'有一步走了必赢，乱走却更喜欢中心。'},{n:'藏得深',s:'020102000',d:'右上和右下能和，别的都输，可输在好几步以后。'}];
+const CS=[[0,'0'],[.5,'0.5'],[S2,'√2'],[5,'5']],DEM=41;        // DEM：第 3 到 6 步开始时，树上已经有几次模拟
+let PI=0,SEED=1,C=S2,FAST=true;                                 // 哪个局面、随机数、UCB 的 c、快慢
+let B0,ROOT,RND,F,SIM=null,PV=null,PEEK=null,ANS;               // 局面、树、随机数、不带树的记录、正在做的这一次模拟、演示的走法、点开看的点、标准答案
+const E={},LK={};
+const st=()=>STEPS[cur],kind=()=>st().kind;
+const setPos=()=>{B0=new Board(GAMES.ttt,POS[PI].s,1);ANS={};B0.legal().forEach(m=>{const b=B0.copy();b.play(m);ANS[m]=1-exact(b)})};
+const goodMv=()=>{const v=Math.max(...Object.values(ANS));return Object.keys(ANS).filter(m=>ANS[m]===v).map(Number)};
+const newTree=()=>{RND=NV.rng(SEED);ROOT=newNode(B0,-1,null);SIM=null;PEEK=null;acc=0};
+const newF=()=>{F=newFlat(B0,SEED);PV=null;acc=0};
+const treeTo=n=>{while(ROOT.n<n)simulate(ROOT,B0,C,RND)},flatTo=n=>{while(F.t<n)flatOnce(F)};
+const treeSize=()=>{let k=0,D=0;(function f(v,d){k++;D=Math.max(D,d);v.kids.forEach(u=>f(u,d+1))})(ROOT,0);return [k,D]};
+const pathOf=v=>{const p=[];for(;v.up;v=v.up)p.unshift(v);return p};
+const boardOf=v=>{const b=B0.copy();pathOf(v).forEach(u=>b.play(u.mv));return b};
+const blue=v=>!v.n?.5:v.who===1?v.w/v.n:1-v.w/v.n;            // 颜色一律从蓝方看
+
+/* 一次模拟拆成四个动作，一个个做：0 还没动，1 选择，2 扩展，3 模拟，4 回溯。用的随机数和 simulate 一样 */
+const newSim=()=>({ph:0,no:ROOT.n+1,b:B0.copy(),path:[ROOT],v:null,roll:[],shown:0,rows:[],over:0});
+const rowsOf=v=>v.kids.map(k=>({k,mv:k.mv,q:k.w/k.n,u:C*Math.sqrt(Math.log(v.n)/k.n),n:k.n})).sort((a,b)=>a.mv-b.mv);
+function doPhase(x){
+  if(x.ph===0){const leaf=select(ROOT,x.b,C);x.path=[ROOT,...pathOf(leaf)];x.rows=x.path.slice(0,-1).map(rowsOf);x.leaf=leaf;x.lev=0}
+  else if(x.ph===1){x.v=expand(x.leaf,x.b,RND);x.isNew=x.v!==x.leaf;if(x.isNew)x.path.push(x.v)}
+  else if(x.ph===2){x.b1=x.b.copy();x.roll=rollout(x.b,RND);x.over=x.b.over;x.shown=x.roll.length}
+  else if(x.ph===3){x.old=x.path.map(u=>[u.n,u.w]);backup(x.v,x.over)}
+  x.ph++;
+}
+const PHN=['','选择','扩展','模拟','回溯'];
+/* 有标准答案时，双方都不犯错会怎么下完：第一步给定，后面各挑最好的；一样好的先挑能马上赢的，再挑堵得住的 */
+const wins=(b,p)=>b.legal().filter(m=>{const c=b.copy();c.turn=p;c.play(m);return c.over===p}).length;
+function lineFrom(m){const b=B0.copy(),out=[m];b.play(m);while(!b.over){const L=b.legal().map(m=>{const c=b.copy();c.play(m);return {m,v:1-exact(c),w:c.over===b.turn?0:1,t:wins(c,c.turn)}}).sort((a,z)=>z.v-a.v||a.w-z.w||a.t-z.t||a.m-z.m);b.play(L[0].m);out.push(L[0].m)}return {ms:out,over:b.over,k:out.length}}
+
+const ALLG=['bd','tr','c4'],BT=['bd','tr'];
+const bigU='\\frac{w}{n}+c\\sqrt{\\frac{\\ln N}{n}}';
+const pick0=()=>{const r=SIM&&SIM.rows[SIM.lev||0];return r&&r.length?r.reduce((a,x)=>x.q+x.u>a.q+a.u?x:a):null};
+const STEPS=[
+{t:'全程总览',all:1,on:BT,fo:['bd','tr'],kind:'all',
+ d:'第3层知道规则，把每一格都算了一遍。下棋也知道规则，可局面多得算不完。MCTS（蒙特卡洛树搜索）只管眼前这一步：从现在的局面往后，一遍遍试着下，试过的走法长成一棵树，哪一枝看着有希望，就往哪一枝多试几遍。左边是现在的棋盘，轮到蓝方走；右边是试了 500 遍以后的树，越粗的枝走得越多，越蓝的点对蓝方越好。',
+ f:()=>['\\text{往下挑：}'+bigU+'\\text{ 最大的}','\\text{最后走：}n\\text{ 最大的}'],
+ fw:'先花两步看看不用树会怎样；第 3 到 6 步，一次只看一个动作；第 7 步让它连着搜；最后你来和它下一盘四子棋。'},
+{t:'算不完，就从眼前往前试',on:['bd'],fo:['bd'],kind:'flat',run:600,
+ d:'棋盘上轮到蓝方，也就是方块，空着六格，走哪一格？最省事的试法：先走这一格，接着两边都闭着眼乱走，走到分出胜负。赢记 1 分，和记 0.5 分，输记 0 分。六格轮着试，各试一百遍，取平均分，柱子越高分越高。其实这就是第0层的老虎机：六种走法是六台机器，乱走一盘就是拉一次。',
+ f:()=>['\\text{平均分}=\\dfrac{\\text{一共得了几分}}{\\text{试了几遍}}',...(F&&F.t>=F.ms.length?[`\\text{${CN[flatBest(F)]}：}\\dfrac{${live(F.w[F.ms.indexOf(flatBest(F))],1)}}{${F.n[F.ms.indexOf(flatBest(F))]}}=${live(F.w[F.ms.indexOf(flatBest(F))]/F.n[F.ms.indexOf(flatBest(F))])}`]:[])],
+ fw:'能在心里把一盘棋下完，是因为知道规则。第3层要把规则列成一张转移概率表，这里不用列，会照着走就行。'},
+{t:'乱走的毛病：把对手当傻子',on:['bd'],fo:['bd'],kind:'flat',pv:1,pre:3000,
+ d:'乱走给中心的分最高，把所有乱走都算进来，平均是 0.58。可对手只要会下棋，中心必输：蓝方占住中心，斜线上还差左下角；橙方去那里一堵，顺手做出两条线，蓝方只堵得住一条。乱走的对手，五次里只有一次会去堵，中心的分就虚高了。试得再多也没用，只会越来越相信这个虚高的分：试 100 遍，还有 26% 的时候碰巧选对右下；试 3,000 遍，只剩 3%。',
+ f:()=>{const m=PV?PV.ms[0]:flatBest(F),i=F.ms.indexOf(m);return [`\\text{${CN[m]}，对手乱走：}${live(F.w[i]/F.n[i])}`,`\\text{${CN[m]}，对手认真下：}${live(ANS[m],1)}`]},
+ fw:'毛病不在遍数，在对手。得让对手也挑对自己最好的走，这就要把试过的走法记成一棵树。'},
+{t:'选择：从上往下挑一条路',on:BT,fo:['bd','tr'],kind:'sim',ph:1,
+ d:'树上已经记了 41 遍，现在做第 42 遍。从最上面出发，每到一个点，就在它下面的几枝里挑一枝，用的是第1层的 UCB：平均分，加上没怎么试过的补贴。轮到蓝方，比的是蓝方的平均分；轮到橙方，比的是橙方的。对手也在挑对自己最好的，树就强在这里。走到一个还有走法没试过的点，停下。',
+ f:()=>{const p=pick0();return [bigU,...(p&&SIM.rows.length?[`\\text{${CN[p.mv]}：}${live(p.q)}+${fmt(C,2)}\\sqrt{\\dfrac{\\ln ${SIM.path[SIM.lev||0].n-(SIM.ph===4?1:0)}}{${p.n}}}=${live(p.q+p.u)}`]:[])]},
+ fw:'第1层留过一句话：支线 MCTS 用同一个式子挑往哪个分支搜。说的就是这一步。'},
+{t:'扩展：长出一个新的点',on:BT,fo:['bd','tr'],kind:'sim',ph:2,
+ d:'停下的这个点，下面还有走法一次都没试过。随便挑一个走下去，树上就多一个点，记录是 0 遍、0 分。一遍最多长一个点，所以试 500 遍，树上最多也就五百来个点。第3层要先把所有局面摆出来，这里用到哪，长到哪。',
+ f:()=>['n=0,\\quad w=0'],
+ fw:'新的点是好是坏，现在一点都不知道。下一步去探一探。'},
+{t:'模拟：剩下的乱走到底',on:BT,fo:['bd','tr'],kind:'sim',ph:3,
+ d:'从新的点开始，两边乱走，走到分出胜负，拿结果当它的第一笔成绩。和第 1 步的乱走一样，只是出发的地方更深了：前面几步是认真挑的，只有后面是乱走的。这也是第4层的蒙特卡洛：一路走到底，看最后得了几分。',
+ f:()=>['z=\\begin{cases}1&\\text{赢}\\\\0.5&\\text{和}\\\\0&\\text{输}\\end{cases}'],
+ fw:'AlphaGo 在这里加了一张会估分的网络，和乱走的结果各信一半，那张网络就是第9层的 V。后来的 AlphaZero 连乱走也不要了，只问网络。'},
+{t:'回溯：原路传回',on:BT,fo:['bd','tr'],kind:'sim',ph:4,
+ d:'结果出来了，沿着刚才走下来的路往上传。路过的每个点，遍数都加 1，得分各记各的：橙方赢了，橙方走出来的点加 1 分，蓝方走出来的点加 0 分。所以每个点的平均分，说的都是走到这里的那一方得了几分，下次挑的时候直接就能比。',
+ f:()=>['n\\leftarrow n+1','w\\leftarrow w+z\\quad(z\\text{ 从走到这里的那一方看})'],
+ fw:'四个动作到这里做完一遍。每一遍只改一条路上的几个数，剩下的就是多做几遍。'},
+{t:'试很多遍，树自己会长歪',on:BT,fo:['bd','tr'],kind:'grow',run:500,
+ d:'四个动作来回做。一开始六枝差不多粗。慢慢地，树里的橙方学会了去左下角堵，中心那一枝的分就掉下来；右下那一枝越长越粗。试到 500 遍，右下走得最多，就走它。换 400 组随机数各搜一次：试 100 遍，只有 35% 选对，试 500 遍，全对。最后看的是遍数，不是平均分：只试过几遍的点，平均分可能只是运气好。',
+ f:()=>['\\text{走哪一步}=\\arg\\max_a\\,n(a)',...(ROOT.n>=6?[`n(\\text{${CN[best(ROOT).mv]}})=${live(best(ROOT).n,0)}`]:[])],
+ fw:'换上面的 c 和局面试试。c 是 0 就只看平均分，c 太大就到处平均撒，两头都不好。'},
+{t:'和它下盘四子棋',on:['c4'],fo:['c4'],kind:'c4',
+ d:'做法一点没变，只把棋盘换大：七列六行，棋子往下落，先连成四颗的赢，横、竖、斜都算。它每一手都从头搜一遍，棋盘顶上的柱子是每一列走过多少遍，边搜边长。除了规则，没人教过它怎么下。点一列落子。',
+ f:()=>['\\text{一共约 }4.5\\times10^{12}\\text{ 个局面}',`\\text{它每一手只试 }\\textcolor{#00F2A9}{${int(SIMS).replace(',','{,}')}}\\text{ 遍}`],
+ fw:'AlphaGo 和 AlphaZero 用的就是这棵树，另外加上两张网络：一张猜哪几步值得先试，是第8层的 π；一张估现在几分，是第9层的 V。'}
+];
+const onAt=(g,i)=>STEPS[i].on.includes(g);
+/* ---------- 面板里的图 ---------- */
+const press=(sel,f)=>$$(sel).forEach(e=>{const on=f(e);e.classList.toggle('on',on);e.setAttribute('aria-pressed',on)});
+const BL='#38BDF8',OR='#F97316',GN='#00F2A9',pct=v=>Math.round(v*100)+'%',RES=['','蓝方赢','橙方赢','和棋'];
+/* 一张小棋盘：方块是蓝方，圆是橙方；gh 是乱走出来的格子，画成空心 */
+function sb(cells,x,y,s,o={}){const c=s/3;let h=`<g transform="translate(${x} ${y})">`;for(let i=0;i<9;i++){const X=i%3*c,Y=Math.floor(i/3)*c,p=cells[i],g=o.gh&&o.gh.includes(i);
+  h+=`<rect x="${X+.6}" y="${Y+.6}" width="${c-1.2}" height="${c-1.2}" rx="1.5" fill="#1E293B" ${o.hi===i?`stroke="${GN}" stroke-width="1.6"`:''}/>`;
+  if(p===1)h+=`<rect x="${X+c*.24}" y="${Y+c*.24}" width="${c*.52}" height="${c*.52}" rx="1.5" fill="${g?'none':BL}" stroke="${BL}" stroke-width="1.4"/>`;if(p===2)h+=`<circle cx="${X+c/2}" cy="${Y+c/2}" r="${c*.28}" fill="${g?'none':OR}" stroke="${OR}" stroke-width="1.4"/>`}return h+'</g>'}
+const put=(id,H,h)=>{const e=$(id);e.setAttribute('viewBox',`0 0 300 ${H}`);e.innerHTML=h};
+const T=(x,y,t,o={})=>`<text x="${x}" y="${y}" fill="${o.c||'#94A3B8'}" ${o.a?`text-anchor="${o.a}"`:''} style="font-size:${o.s||12}px;${o.b?'font-weight:600':''}">${t}</text>`;
+/* 总览：局面有多少，一格是十倍 */
+function drawCount(){const R=[['井字棋',5478,'5,478'],['四子棋',4531985219092,'约 4.5 万亿'],['围棋',2.08e170,'约 2 × 10¹⁷⁰']];let h='';R.forEach(([n,v,t],i)=>{const y=6+i*26,w=Math.max(3,Math.log10(v)/170*150);h+=T(0,y+12,n,{c:'#CBD5E1'})+`<rect x="52" y="${y+2}" width="${w}" height="13" rx="2" fill="${i<2?BL:'#64748B'}"/>`+T(58+w,y+13,t,{c:'#E2E8F0'})});put('#cntS',86,h)}
+/* 第 1、2 步：六种走法，乱走的平均分，标准答案 */
+function drawCand(){
+  const withAns=!!st().pv,Q=F.ms.map((m,i)=>F.n[i]?F.w[i]/F.n[i]:0),mx=flatBest(F);
+  $('#cdL').innerHTML=F.ms.map((m,i)=>`<li><button type="button" data-ln="${m}" class="${PV&&PV.ms[0]===m?'on':''}" aria-pressed="${!!PV&&PV.ms[0]===m}"><span>${CN[m]}</span><i><u style="width:${(Q[i]*100).toFixed(1)}%"></u></i><em>${F.n[i]?fmt(Q[i]):'—'}</em><b class="${!withAns?'':ANS[m]===1?'w':ANS[m]===.5?'d':'l'}">${withAns?['必输','能和','必赢'][ANS[m]*2]:m===mx&&F.t>=60?'最高':''}</b></button></li>`).join('');
+  $('#cdN').textContent=withAns?'中间是乱走的平均分，右边是把后面全走完得到的标准答案。点一种走法，看双方都认真下会怎么收场。':`六种走法轮着来，一共乱走了 ${int(F.t)} 遍。点一种走法，看双方都认真下会怎么收场。`;
+  $('#cdC').toggleAttribute('hidden',!withAns);if(withAns)drawCurve('#cdC',[['flat','不带树',OR]],F.t);
+}
+/* 多次搜索里有多少次选对：横轴是对数刻度 */
+const XT=t=>34+(Math.log10(Math.max(10,Math.min(3000,t)))-1)/(Math.log10(3000)-1)*196,YT=v=>132-v*114;
+function drawCurve(id,K,now){
+  const R=STAT.pos[PI].R;let h=[0,.5,1].map(v=>`<line x1="34" x2="230" y1="${YT(v)}" y2="${YT(v)}" stroke="${v?'#1E293B':'#334155'}"/>`+T(29,YT(v)+4,v*100+'%',{a:'end',c:'#64748B',s:11})).join('')+[10,100,1000,3000].map(t=>T(XT(t),148,t>=1000?t/1000+',000':t,{a:'middle',c:'#64748B',s:11})).join('');
+  if(now>=10)h+=`<line x1="${XT(now)}" x2="${XT(now)}" y1="14" y2="132" stroke="#94A3B8" stroke-dasharray="3 3"/>`;
+  const ends=K.map(([k,n,c,w])=>({k,n,c,w,y:YT(R[k][R[k].length-1])})).sort((a,b)=>a.y-b.y);for(let i=1;i<ends.length;i++)if(ends[i].y-ends[i-1].y<13)ends[i].y=ends[i-1].y+13;const over=ends.length?ends[ends.length-1].y-134:0;if(over>0)ends.forEach(e=>{e.y-=over});
+  ends.forEach(e=>{h+=`<polyline points="${R[e.k].map((v,i)=>XT(STAT.T[i]).toFixed(1)+','+YT(v).toFixed(1)).join(' ')}" fill="none" stroke="${e.c}" stroke-width="${e.w||2}" stroke-linejoin="round"/>`+T(235,e.y+4,e.n,{c:e.c,s:11,b:e.w>2})});put(id,152,h);
+}
+/* 第 3 步：每一枝的平均分和补贴 */
+function drawSel(){
+  const x=SIM;if(!x||!x.rows.length){$('#slT').innerHTML='';put('#slS',10,'');$('#slN').textContent=x&&x.ph?'这一遍在最上面就停下了：还有走法没试过。':'按“下一个动作”，开始挑。';return}
+  const lev=x.lev||0,rows=x.rows[lev],who=lev%2?2:1,P=pick0(),mx=Math.max(1.6,...rows.map(r=>r.q+r.u)),W=v=>v/mx*150;
+  $('#slT').innerHTML=x.rows.map((_,i)=>`<button type="button" data-lv="${i}" class="${i===lev?'on':''}" aria-pressed="${i===lev}">第 ${i+1} 次挑：${WHO[i%2?2:1]}</button>`).join('');
+  put('#slS',rows.length*26+4,rows.map((r,i)=>{const y=4+i*26,on=r===P;return T(0,y+13,CN[r.mv],{c:on?GN:'#CBD5E1',b:on})+T(58,y+13,r.n+' 遍',{a:'middle',s:11,c:'#64748B'})+`<rect x="82" y="${y+2}" width="${Math.max(1,W(r.q))}" height="15" fill="${who===1?BL:OR}"/><rect x="${83+W(r.q)}" y="${y+2}" width="${W(r.u)}" height="15" fill="#64748B"/>`+T(90+W(r.q+r.u),y+14,fmt(r.q+r.u),{c:on?GN:'#E2E8F0',b:on})}).join(''));
+  $('#slN').innerHTML=`${who===1?'蓝':'橙'}色是${WHO[who]}的平均分，灰色是没怎么试过的补贴，加起来最大的是${CN[P.mv]}。`;
+}
+/* 第 4 到 6 步：这一遍从头到尾 */
+function drawStrip(){
+  const x=SIM;if(!x)return;const p=x.path.slice(1),n0=p.length,A=[{b:[...B0.b],t:'现在'}],b=B0.copy();
+  p.forEach((u,i)=>{b.play(u.mv);A.push({b:[...b.b],hi:u.mv,t:u===x.v&&x.isNew?'新的点':`挑${WHO[u.who][0]}`,k:u===x.v&&x.isNew?1:0})});const gh=[];
+  x.roll.slice(0,x.shown).forEach(m=>{b.play(m);gh.push(m);A.push({b:[...b.b],hi:m,t:'乱走',gh:[...gh]})});
+  const per=5,s=46,rows=Math.ceil(A.length/per);put('#stS',rows*72,A.map((a,i)=>{const X=i%per*61+2,Y=Math.floor(i/per)*72+2;return sb(a.b,X,Y,s,{hi:a.hi,gh:a.gh})+(i%per<per-1&&i<A.length-1?T(X+s+8,Y+s/2+4,'›',{a:'middle',c:'#64748B'}):'')+T(X+s/2,Y+s+14,a.t,{a:'middle',s:11,c:a.k?GN:'#94A3B8'})}).join(''));
+  const done=x.ph>=3&&x.shown===x.roll.length;$('#stR').textContent=x.ph<3?`前 ${n0} 步在树里，后面还没走。`:!done?'正在乱走……':`${RES[x.over]}。${x.over===3?'两边各得 0.5 分。':`${WHO[x.over]}得 1 分，${WHO[3-x.over]}得 0 分。`}`;
+  $('#stT').hidden=x.ph<4;if(x.ph>=4)$('#stT').innerHTML='<thead><tr><th>路过的点</th><th>谁走的</th><th>遍数</th><th>得分</th></tr></thead><tbody>'+x.path.map((u,i)=>`<tr><td>${i?CN[u.mv]:'最上面'}</td><td>${i?WHO[u.who]:'—'}</td><td>${x.old[i][0]} → <b>${x.old[i][0]+1}</b></td><td>${i?`${fmt(x.old[i][1],1)} → <b>${fmt(x.old[i][1]+score(x.over,u.who),1)}</b>`:'—'}</td></tr>`).reverse().join('')+'</tbody>';
+}
+/* 第 7 步：六枝各走了多少 */
+function drawGrow(){
+  const G=goodMv(),K=[...ROOT.kids].sort((a,b)=>a.mv-b.mv),mx=Math.max(1,...K.map(k=>k.n)),bk=K.length?best(ROOT):null;
+  put('#gwS',B0.legal().length*24+4,B0.legal().map((m,i)=>{const k=K.find(q=>q.mv===m),y=4+i*24,n=k?k.n:0,on=k&&k===bk;return T(0,y+13,CN[m],{c:on?GN:'#CBD5E1',b:on})+`<rect x="40" y="${y+2}" width="${Math.max(1,n/mx*118)}" height="14" rx="2" fill="${on?GN:'#64748B'}"/>`+T(46+n/mx*118,y+13,int(n),{c:'#E2E8F0'})+T(236,y+13,k?fmt(k.w/k.n):'—',{a:'end',c:'#CBD5E1'})+T(298,y+13,['必输','能和','必赢'][ANS[m]*2],{a:'end',c:G.includes(m)?BL:'#64748B'})}).join(''));
+  const cv={0:'c0',.5:'c05',5:'c5'}[C]||'tree',nm={c0:'c = 0',c05:'c = 0.5',tree:'c = √2',c5:'c = 5'};
+  drawCurve('#gwC',[['flat','不带树','#7C5A3C',1.6],...Object.keys(nm).map(k=>[k,nm[k],k===cv?GN:'#475569',k===cv?2.8:1.6])],ROOT.n);
+}
+/* 第 8 步 */
+const VS=[["100 遍 对 乱走",1],["1,000 遍 对 100 遍",0.93],["1,000 遍 对 300 遍",0.7325],["3,000 遍 对 1,000 遍",0.5725],["有树 对 没树，各 1,000 遍",0.7475],["c = 0 对 c = √2，各 1,000 遍",0.05],["c = 0.5 对 c = √2，各 1,000 遍",0.695]];
+function drawC4(){
+  const r=C4.root,who=r?3-r.who:0;let h='';if(r&&r.n){const mx=Math.max(1,...r.kids.map(k=>k.n));for(let c=0;c<7;c++){const k=r.kids.find(q=>q.mv===c),x=c*42+21,n=k?k.n:0,H=n/mx*52,on=k&&k===best(r);h+=`<rect x="${x-13}" y="${74-H}" width="26" height="${Math.max(1,H)}" rx="2" fill="${on?GN:'#64748B'}"/>`+T(x,68-H,n>=1000?(n/1000).toFixed(1)+'k':n,{a:'middle',s:11,c:'#E2E8F0'})+T(x,90,k?fmt(k.w/k.n):'—',{a:'middle',s:11})+T(x,106,(c+1)+' 列',{a:'middle',s:11,c:'#64748B'})}}put('#c4S',112,h);
+  $('#c4N').textContent=r&&r.n?`${who===ME?'替蓝方':'它这一手'}搜的 ${int(r.n)} 遍：柱子是每一列走过几遍，下面是平均分。`:'';
+  const pv=[];let v=r;while(v&&v.kids.length&&pv.length<6){v=best(v);if(v.n<5)break;pv.push(v)}$('#c4P').innerHTML=pv.length&&!C4.b.over?'它觉得接下来会是：'+pv.map(u=>`<b style="color:${u.who===ME?BL:OR}">${u.mv+1}</b>`).join(' → '):'';
+  put('#c4V',VS.length*24+4,VS.map(([n,v],i)=>{const y=4+i*24;return T(0,y+13,n,{c:'#CBD5E1'})+`<rect x="176" y="${y+2}" width="84" height="14" rx="2" fill="#1E293B"/><rect x="176" y="${y+2}" width="${84*v}" height="14" rx="2" fill="${v>=.5?BL:'#64748B'}"/>`+T(298,y+13,pct(v),{a:'end',c:'#E2E8F0'})}).join(''));
+}
+/* ---------- 读数和按钮 ---------- */
+function ui(force){
+  const k=kind(),set=(i,a,b)=>{$('#l'+i).textContent=a;$('#r'+i).textContent=b};
+  $('#cF').hidden=k!=='flat';$('#cS').hidden=k!=='sim';$('#cG').hidden=!(k==='grow'||k==='all');$('#cX').hidden=k!=='c4';$('#cD').hidden=k==='c4';$('#cC').hidden=k==='c4'||k==='flat';
+  if(k==='flat'){const m=flatBest(F),i=F.ms.indexOf(m),r=F.t>=F.ms.length;set(1,'乱走了几遍',int(F.t));set(2,'分最高的',r?CN[m]:'—');set(3,'它的平均分',r?fmt(F.w[i]/F.n[i]):'—');set(4,'标准答案',goodMv().map(m=>CN[m]).join('、'));
+    $('#status').innerHTML=PV?`双方都认真下：${PV.ms.slice(0,PV.k).map((m,i)=>`${WHO[i%2?2:1]}${CN[m]}`).join('，')}${PV.k>=PV.ms.length?`。${RES[PV.over]}。`:'……'}`:PEEK?`这一遍乱走，${RES[PEEK.over]}。`:`${POS[PI].d}`;$('#bFlat').textContent=training?'暂停':'一直乱走'}
+  else if(k==='c4'){const g=C4,ov=g.b.over,[n,d]=g.root?depthOf(g.root):[0,0];set(1,'搜了几遍',g.root?int(g.root.n):'—');set(2,'最深看几步',g.root?d:'—');set(3,g.root&&3-g.root.who===ME?'蓝方估分':'它的估分',g.root&&g.root.n>6?fmt(best(g.root).w/best(g.root).n):'—');set(4,'第几手',g.hist.length);
+    $('#status').textContent=ov?(ov===3?'棋盘满了，和棋。':ov===ME?'你赢了。把它的遍数调高，再来一盘？':'它赢了。点“悔一步”，看看刚才还有没有救。'):g.think?`${g.think===ME?'正在替你想':'它在想'}……`:'轮到你了，你是蓝方，点一列落子。';
+    $('#bUndo').disabled=!g.hist.some((_,i)=>(i%2?2:1)===ME)||!!g.think;$('#bHelp').disabled=!!ov||!!g.think||g.b.turn!==ME;$$('[data-col]').forEach(b=>b.disabled=!!ov||!!g.think||g.b.turn!==ME||g.b.h[+b.dataset.col]>=6)}
+  else{const [n,d]=treeSize(),b=ROOT.n>=ROOT.kids.length&&ROOT.kids.length?best(ROOT):null;set(1,'试了几遍',int(ROOT.n));set(2,'走得最多的',b?CN[b.mv]:'—');set(3,'它的平均分',b?fmt(b.w/b.n):'—');set(4,'树上几个点',int(n-1));
+    if(k==='sim'){const x=SIM,p=x?x.ph:0;press('[data-pp]',e=>+e.dataset.pp===p);$('#bPhase').textContent=p>=4||!x?'开始下一遍':`下一个动作：${PHN[p+1]}`;$('#status').textContent=!x?`试完 ${ROOT.n} 遍。`:p===0?`第 ${x.no} 遍，还没开始。`:p===1?`第 ${x.no} 遍，选择：${x.path.slice(1).map(u=>CN[u.mv]).join(' → ')||'停在最上面'}。`:p===2?(x.isNew?`第 ${x.no} 遍，扩展：长出${CN[x.v.mv]}。`:'这个点已经分出胜负，没有新的点可长。'):p===3?`第 ${x.no} 遍，模拟：${x.roll.length?`乱走 ${x.roll.length} 步，${RES[x.over]}`:'已经分出胜负，不用走了'}。`:`第 ${x.no} 遍，回溯：${x.path.length} 个点都改好了。`}
+    else{$('#bGrow').textContent=training?'暂停':ROOT.n>=3000?'从头再搜':'继续搜';$('#status').textContent=PEEK?`${pathOf(PEEK).map(u=>CN[u.mv]).join(' → ')||'最上面'}：走过 ${PEEK.n} 遍${PEEK.up?`，${WHO[PEEK.who]}平均得 ${fmt(PEEK.w/PEEK.n)} 分`:''}。再点一下收起。`:!ROOT.n?POS[PI].d:goodMv().includes(best(ROOT).mv)?`现在会走${CN[best(ROOT).mv]}，选对了。点树上的方块，看它是哪一个局面。`:`现在会走${CN[best(ROOT).mv]}，还没选对，该走${goodMv().map(m=>CN[m]).join('或')}。`}}
+  if(force||!(training||C4.think)||NV.clock()-lastPanel>.2)panel();
+}
+const depthOf=r=>{let k=0,D=0;const q=[[r,0]];while(q.length){const [v,d]=q.pop();k++;if(d>D)D=d;for(const u of v.kids)q.push([u,d+1])}return [k,D]};
+/* ---------- 面板 ---------- */
+let lastPanel=0;
+function panel(){
+  lastPanel=NV.clock();const s=st(),k=s.kind;
+  $('#cnt').textContent=cur?`第 ${cur} 步 / 共 ${STEPS.length-1} 步`:'总览';$('#st').textContent=s.t;$('#sd').textContent=s.d;
+  const sel=k==='sim'&&(!SIM||SIM.ph<=1);$('#w0').hidden=k!=='all';$('#w1').hidden=k!=='flat';$('#w2').hidden=!sel;$('#w3').hidden=k!=='sim'||sel;$('#w4').hidden=k!=='grow';$('#w5').hidden=k!=='c4';
+  if(k==='all')drawCount();if(k==='flat')drawCand();if(sel)drawSel();else if(k==='sim')drawStrip();if(k==='grow')drawGrow();if(k==='c4')drawC4();
+  NV.formulas($('#sf'),s.f());$('#fw').innerHTML='<b>往后看：</b>';$('#fw').append(s.fw);
+  const c=listing();NV.code($('#code'),c.L,c.hi,{maxCol:88});
+}
+/* ---------- 代码面板：都能直接跑，import 的是仓库里的 ref/mcts.py ---------- */
+const cTxt=()=>C===S2?'2 ** .5':String(C);
+function listing(){
+  const k=kind(),L=[],a=(t,c='',m)=>L.push([t,c&&'# '+c,!!m]);
+  if(k==='flat'){const m=F.t>=F.ms.length?flatBest(F):-1;
+    a('from mcts import *');a(`b = tictactoe('${POS[PI].s}')`,'0 空，1 蓝，2 橙，轮到蓝方');a(`rnd, ms = rng(${SEED}), b.legal()`,`能走的格子 ${F.ms.join('，')}`);a('n, w = [0] * len(ms), [0.] * len(ms)');
+    a(`for t in range(${Math.max(1,F.t)}):`,'轮着试',1);a('    i, s = t % len(ms), b.copy()');a('    s.play(ms[i])','先走这一格');a('    while not s.over:');a('        q = s.legal()');a('        s.play(q[int(rnd() * len(q))])','两边都乱走');a('    n[i], w[i] = n[i] + 1, w[i] + score(s.over, 1)','赢 1，和 0.5，输 0');
+    a('print([round(w[i] / n[i], 2) for i in range(len(ms))])',F.t>=F.ms.length?F.ms.map((_,i)=>fmt(F.w[i]/F.n[i])).join('，'):'',1);return {L,hi:st().pv?[11]:[7,8,9]}}
+  if(k==='c4'){a('from mcts import *');a(`b, rnd = connect4(), rng(${SEED})`,'七列六行，棋子往下落');a('while not b.over:');a('    if b.turn == 1:');a("        b.play(int(input('走第几列？')) - 1)",'你走');a('    else:');a(`        root = mcts(b, ${SIMS}, seed=rnd)`,'它搜一遍，四个动作来回做',1);a('        b.play(best(root))',C4.root&&C4.root.n?`刚才走得最多的是第 ${best(C4.root).mv+1} 列`:'走得最多的那一列',1);a("print(['', '你赢了', '它赢了', '和棋'][b.over])");return {L,hi:[6,7]}}
+  const x=k==='sim'?SIM:null,ph=x?x.ph:0;
+  a('from mcts import *');a('from math import sqrt, log');a(`b, c, rnd = tictactoe('${POS[PI].s}'), ${cTxt()}, rng(${SEED})`,'0 空，1 蓝，2 橙，轮到蓝方');a('root = Node(b)');a(`for t in range(${Math.max(1,ROOT.n)}):`,x&&ph<4?`正在做第 ${x.no} 遍`:'',1);a('    v, s = root, b.copy()');
+  a('    while not v.left and v.kids:','1 选择');a('        v = max(v.kids, key=lambda k: k.w / k.n + c * sqrt(log(k.up.n) / k.n))');a('        s.play(v.move)',x&&ph>=1?x.path.slice(1,x.isNew?-1:undefined).map(u=>CN[u.mv]).join(' → '):'',1);
+  a('    if v.left:','2 扩展');a('        m = v.left.pop(int(rnd() * len(v.left)))');a('        s.play(m)',x&&ph>=2&&x.isNew?CN[x.v.mv]:'',1);a('        v.kids.append(Node(s, m, v))');a('        v = v.kids[-1]');
+  a('    while not s.over:','3 模拟');a('        ms = s.legal()');a('        s.play(ms[int(rnd() * len(ms))])',x&&ph>=3?x.roll.slice(0,x.shown).map(m=>CN[m]).join(' → '):'',1);
+  a('    while v:','4 回溯');a('        v.n, v.w, v = v.n + 1, v.w + score(s.over, v.who), v.up');a('print(best(root))',ROOT.kids.length?`${best(ROOT).mv}，也就是${CN[best(ROOT).mv]}`:'',1);
+  return {L,hi:k==='sim'?[[6,7,8],[6,7,8],[9,10,11,12,13],[14,15,16],[17,18]][ph]:k==='grow'?[4,19]:[6,9,14,17]};
+}
+/* ---------- 3D：左边大棋盘，右边往下长的树；四子棋是另一面石墙，两样不会同时出现 ---------- */
+const V3=(x,y,z=0)=>new THREE.Vector3(x,y,z),mats={},lam=(c,em=.3,op=1)=>{const k=c+'|'+em+'|'+op;return mats[k]||(mats[k]=new THREE.MeshLambertMaterial({color:c,emissive:c,emissiveIntensity:em,transparent:op<1,opacity:op,depthWrite:op===1}))};
+const mint=()=>mats.mint||(mats.mint=new THREE.MeshBasicMaterial({color:0x00F2A9}));
+const PB=0x38BDF8,NB=0xF97316,AC=0x00F2A9,_c={};
+const signC=v=>{const k=Math.round(v*24);if(_c[k]===undefined){const c=new THREE.Color();MV.signColor(k/24,.8,c);_c[k]=c.getHex()}return _c[k]};   // v 从 −1（橙方好）到 1（蓝方好）
+const TX=4.1,TW=16.8,TY=[4.9,1.5,-1.35,-3.05,-4.55,-5.8,-6.9,-7.9],MAXN=2400,FRONT=[.03,.34,1],GEO={};
+const tall=()=>S.W/S.H<1.2;
+/* 一小块 3 × 3 的石板：s 是一格多大。蓝方是方块，橙方是圆柱 */
+function board3(s){
+  const g=new THREE.Group(),P=[],tiles=[];g.add(MV.boxMesh(3*s+.12*s,.3*s,3*s+.12*s,MV.mat('body'),0,-.2*s,0));
+  for(let i=0;i<9;i++){const x=(i%3-1)*s,z=(Math.floor(i/3)-1)*s,t=MV.boxMesh(s*.93,.12*s,s*.93,MV.mat(i%2?'top2':'top'),x,-.02*s,z);t.userData.cell=i;tiles.push(t);g.add(t);
+    const a=new THREE.Mesh(GEO.b,lam(PB,.35)),o=new THREE.Mesh(GEO.c,lam(NB,.35));a.scale.setScalar(.52*s);o.scale.setScalar(.56*s);[a,o].forEach(m=>{m.position.set(x,.04*s+.26*s,z);m.visible=false;g.add(m)});P.push([a,o])}
+  return {g,P,tiles,s,set(cells,o={}){for(let i=0;i<9;i++){const gh=o.gh&&o.gh.includes(i);P[i].forEach((m,j)=>{const on=cells[i]===j+1;if(on&&!m.visible)m.userData.t0=NV.clock();m.visible=on;m.material=lam(j?NB:PB,.35,gh?.5:1)})}}};
+}
+function build(){
+  S=NV.stage($('#stage'),{floor:-9.6});MV.view(S,'raised');S.DIR=V3(...FRONT).normalize();S.ODIR=S.DIR.clone();
+  GEO.b=new THREE.BoxGeometry(1,1,1);GEO.c=new THREE.CylinderGeometry(.5,.5,.8,24);
+  buildBoard();buildTreeG();buildC4();place();MV.stars(S);S.refit=()=>{place();return fitFor(cur)};S.hover(hoverAt);
+  const cv=S.renderer.domElement;let dn=null;cv.addEventListener('pointerdown',e=>dn=[e.clientX,e.clientY]);cv.addEventListener('pointerup',e=>{if(dn&&Math.hypot(e.clientX-dn[0],e.clientY-dn[1])<6)clickAt(e);dn=null});
+  S.onFrame(frame);
+}
+/* 大棋盘：斜着立起来。空格上的柱子是分数或者遍数 */
+function buildBoard(){
+  const g=new THREE.Group();g.rotation.x=.72;E.bg=g;E.bb=board3(1.5);g.add(E.bb.g);g.add(MV.boxMesh(3,.3,3,MV.mat('foot'),0,-.62,0));
+  E.col=[];for(let i=0;i<9;i++){const m=new THREE.Mesh(GEO.b,lam(PB,.2));m.userData.cell=i;m.visible=false;g.add(m);E.col.push({m,h:0,t:0})}
+  E.wl=new THREE.Mesh(GEO.b,mint());E.wl.scale.set(1,.12,.16);E.wl.visible=false;g.add(E.wl);S.add('bd',g);
+  E.cl=[...Array(9)].map((_,i)=>S.label('',[0,0,0],{group:'bd',cls:'g',when:()=>!!E.cl[i].txt}));E.rs=S.label('',[0,0,0],{group:'bd',cls:'il rs',when:()=>!!E.rs.txt});E.tn=S.label('',[0,0,0],{group:'bd',cls:'il'});
+}
+const setL=(L,t,c)=>{c=c||'#E2E8F0';if(L.txt===t&&L.c===c)return;L.txt=t;L.c=c;L.el.innerHTML=t;L.el.style.color=c};
+const cellW=(i,h)=>E.bg.localToWorld(V3((i%3-1)*1.5,h,(Math.floor(i/3)-1)*1.5));
+/* 宽的画面棋盘在左，窄的（手机）棋盘在上 */
+function place(){const t=tall();E.bg.position.set(t?TX:-8.9,t?11.4:-.3,0);E.bg.scale.setScalar(t?1.45:1.2);E.bg.updateMatrixWorld(true);
+  S.box('bd',t?{x:TX,y:11.6,w:7.6,h:9}:{x:-9.1,y:-.6,w:7.4,h:7});S.box('tr',{x:TX+.3,y:-.75,w:TW+.6,h:12.2});S.box('tr1',{x:TX+.3,y:.6,w:TW+.6,h:8.6});S.box('bd1',{x:E.bg.position.x,y:E.bg.position.y,w:t?8:7,h:t?8.8:6.6});
+  E.tn.p.copy(E.bg.localToWorld(V3(0,0,3.25)));E.rs.p.copy(E.bg.localToWorld(V3(0,.2,-3)));showBoard()}
+const W3=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+function showBoard(){
+  if(!S)return;const k=kind(),b=[...B0.b],num={},gh=[];let turn=1,over=0,ms=[],seq='';const put=(m,g)=>{b[m]=turn;turn=3-turn;if(g)gh.push(m);num[m]=ms.length+1;ms.push(m)};
+  if(PV){PV.ms.slice(0,PV.k).forEach(m=>put(m));if(PV.k>=PV.ms.length)over=PV.over}
+  else if(PEEK&&PEEK.ms){PEEK.ms.slice(0,PEEK.k).forEach((m,i)=>put(m,i>0));if(PEEK.k>=PEEK.ms.length)over=PEEK.over}
+  else if(PEEK){pathOf(PEEK).forEach(u=>put(u.mv));over=PEEK.over}
+  else if(k==='sim'&&SIM){const n=SIM.ph===1&&SIM.hl!==undefined?SIM.hl:SIM.path.length-1;SIM.path.slice(1,n+1).forEach(u=>put(u.mv));if(SIM.ph>=3){SIM.roll.slice(0,SIM.shown).forEach(m=>put(m,1));if(SIM.shown===SIM.roll.length)over=SIM.over}}
+  E.bb.set(b,{gh});const bars=!ms.length&&k!=='sim',root=ROOT;
+  for(let i=0;i<9;i++){const c=E.col[i];let h=0,t='',cl='';
+    if(bars&&!B0.b[i]){if(k==='flat'){const j=F.ms.indexOf(i),q=F.n[j]?F.w[j]/F.n[j]:0;h=q*2.6;c.m.material=lam(signC((q-.5)*2),.22);if(F.n[j]){t=fmt(q);cl=F.t>=60&&i===flatBest(F)?GN:''}}
+      else{const u=root.kids.find(u=>u.mv===i);if(u){h=u.n/root.n*3;c.m.material=lam(signC((blue(u)-.5)*2),.22);t=pct(u.n/root.n);cl=u===best(root)?GN:''}}}
+    c.t=h;if(!t&&num[i]){t=num[i];cl=''}setL(E.cl[i],t+'',cl);E.cl[i].p.copy(cellW(i,num[i]?1.15:h+.5))}
+  const L=over===1||over===2?W3.find(l=>l.every(i=>b[i]===over)):null;E.wl.visible=!!L;if(L){const a=L[0],z=L[2],dx=(z%3-a%3)*1.5,dz=(Math.floor(z/3)-Math.floor(a/3))*1.5;E.wl.position.set((L[1]%3-1)*1.5,.95,(Math.floor(L[1]/3)-1)*1.5);E.wl.scale.x=Math.hypot(dx,dz)+1.1;E.wl.rotation.y=-Math.atan2(dz,dx)}
+  setL(E.rs,over?RES[over]:'',over===1?BL:over===2?OR:'#E2E8F0');
+  setL(E.tn,over?'下完了':ms.length?`第 ${ms.length} 步，轮到${WHO[turn]}`:k==='flat'?'柱子：乱走的平均分':k==='sim'?'轮到蓝方':'柱子：走过的遍数占几成');
+}
+/* 树：最上面和第一排是小棋盘，下面是方块；枝的粗细是走过多少遍 */
+function buildTreeG(){
+  E.mb=[...Array(10)].map((_,i)=>{const b=board3(i?.47:.52);b.g.rotation.x=.85;b.g.userData.nvManual=true;b.rim=new THREE.Mesh(GEO.b,mint());b.rim.position.y=-.36*b.s;b.rim.scale.set(3*b.s+.3,.1,3*b.s+.3);b.g.add(b.rim);S.add('tr',b.g);b.tiles.forEach(t=>t.userData.mb=i);
+    b.lab=S.label('',[0,0,0],{group:'tr',cls:'il',when:()=>!!b.node&&!!b.lab.txt});return b});
+  const im=(g,m,n)=>{const x=new THREE.InstancedMesh(g,m,n);x.frustumCulled=false;x.setColorAt(0,new THREE.Color());x.count=0;return x};
+  E.nd=im(GEO.b,new THREE.MeshLambertMaterial({color:0xffffff}),MAXN);E.eg=im(GEO.b,new THREE.MeshBasicMaterial({color:0xffffff}),MAXN);S.add('tr',E.nd,E.eg);
+  E.l2=[...Array(9)].map((_,i)=>S.label('',[0,0,0],{group:'tr',cls:'sm il',minPPU:26,when:()=>!!E.l2[i].txt}));E.lp=[...Array(9)].map((_,i)=>S.label('',[0,0,0],{group:'tr',cls:'g pl',when:()=>!!E.lp[i].txt}));
+  E.ball=MV.agent(S,{group:'bl',at:V3(TX,TY[0],1),size:.24,appear:0});E.list=[];
+}
+/* 每个点该在哪：第一排六个位置，走得多的分到更宽的地方；下面的按遍数分 */
+function layout(snap){
+  if(!S)return;const L=[],ms=B0.legal(),K=ms.length,N=Math.max(1,ROOT.n),min=2.02,hot=kind()==='sim'&&SIM&&SIM.path[1]&&(SIM.hl===undefined||SIM.hl>0)?SIM.path[1]:null,tot=ROOT.kids.reduce((a,k)=>a+k.n,0)+8*K;
+  const put=(v,x,y,d,s)=>{v.tx=x;v.ty=y;v.d=d;v.ts=s;if(v.x===undefined||snap){v.x=v.up&&!snap?v.up.x:x;v.y=v.up&&!snap?v.up.y:y;v.s=snap?s:.02}L.push(v)};
+  put(ROOT,TX,TY[0],0,1);let x=TX-TW/2;
+  const down=(v,x0,w,d)=>{const q=[...v.kids].sort((a,b)=>a.mv-b.mv),n=q.reduce((a,k)=>a+k.n,0)+q.length;let x=x0;q.forEach(k=>{const sl=w*((k.n+1)/n*.75+.25/q.length);put(k,x+sl/2,TY[Math.min(d,7)],d,Math.min(sl*.84,.13+.62*Math.sqrt(k.n/N)));down(k,x+sl*.03,sl*.94,d+1);x+=sl})};
+  ms.forEach(m=>{const k=ROOT.kids.find(k=>k.mv===m),w=min+(TW-min*K)*(hot?+(k===hot):((k?k.n:0)+8)/tot);if(k){put(k,x+w/2,TY[1],1,1);down(k,x+w*.03,w*.94,2)}x+=w});
+  E.list=L.slice(0,MAXN);E.live=true;
+  E.mb.forEach((b,i)=>{const v=i?ROOT.kids.find(k=>k.mv===ms[i-1]):ROOT;b.node=v||null;if(!v)return;const c=[...B0.b];if(i)c[v.mv]=1;b.set(c);if(i)setL(b.lab,`<b>${CN[v.mv]}</b> ${int(v.n)}<span class="nm"> 遍</span><br><span class="nm">平均 </span>${v.n?fmt(v.w/v.n):'—'}`,v===best(ROOT)&&v.n>5?GN:'')});
+  marks();
+}
+const lit=v=>kind()==='sim'&&SIM&&SIM.path.indexOf(v)>=0&&SIM.path.indexOf(v)<=(SIM.ph===0?0:SIM.ph===1?(SIM.hl===undefined?99:SIM.hl):99);
+/* 正在做的这一遍：路上的点亮起来，候选的几个点标上名字，回溯时标上加了几分 */
+function marks(){
+  const x=kind()==='sim'?SIM:null,q=x&&x.path[1]&&x.path[1].kids.length?[...x.path[1].kids].sort((a,b)=>a.mv-b.mv):[];
+  E.l2.forEach((l,i)=>{const v=q[i];l.node=v;setL(l,v?`${CN[v.mv]}${v.n?`<br>${fmt(v.w/v.n)}`:'<br>新的点'}`:'',v&&lit(v)?GN:'')});
+  E.lp.forEach((l,i)=>{const v=x&&x.ph===4&&i<=x.path.length?x.path[i]:null,on=v&&(x.up===undefined||i>=x.up);l.node=v;setL(l,on?(i?`+${fmt(score(x.over,v.who),x.over===3?1:0)} 分`:'+1 遍'):'',v&&i&&score(x.over,v.who)>0?(v.who===1?BL:OR):'#CBD5E1')});
+}
+const _m=()=>new THREE.Matrix4(),M1=_m(),Q1=new THREE.Quaternion(),Zx=V3(0,0,1),cA=new THREE.Color(),cB=new THREE.Color();let lastF=0;
+function frame(now){
+  const t=NV.clock(),dt=Math.min(.1,t-lastF);lastF=t;
+  const vb=S.groups.bd&&S.groups.bd.vis,vt=S.groups.tr&&S.groups.tr.vis&&S.visible('tr'),v4=S.groups.c4&&S.groups.c4.vis;
+  if(vb)E.col.forEach((c,i)=>{c.h+=(c.t-c.h)*(NV.RM?1:1-Math.exp(-dt*9));c.m.visible=c.h>.02;if(c.m.visible){const s=E.bb.s;c.m.scale.set(s*.5,c.h,s*.5);c.m.position.set((i%3-1)*s,.05+c.h/2,(Math.floor(i/3)-1)*s)}});
+  const pop=b=>b.P.forEach(p=>p.forEach((m,j)=>{if(m.visible){const u=Math.min(1,(t-(m.userData.t0||0))/.28),k=NV.RM?1:.3+.7*u;m.scale.setScalar((j?.56:.52)*b.s*k);m.position.y=.3*b.s+(1-u)*1.1*b.s}}));
+  if(vb)pop(E.bb);
+  E.mb.forEach(b=>{b.g.visible=!!(vt&&b.node)});
+  if(vt){
+    const k=NV.RM?1:1-Math.exp(-dt*7),N=Math.max(1,ROOT.n);let a=0,e=0;
+    E.list.forEach(v=>{v.x+=(v.tx-v.x)*k;v.y+=(v.ty-v.y)*k;v.s+=(v.ts-v.s)*k});
+    E.mb.forEach(b=>{const v=b.node;if(!v)return;const on=lit(v)||v===PEEK;b.g.position.set(v.x,v.y,0);b.rim.material=on?mint():lam(signC(v.n?(blue(v)-.5)*2:0),.3);b.g.scale.setScalar(on?1.08:1);b.lab.p.set(v.x,v.y-1.18,.6);pop(b)});
+    for(const v of E.list){
+      if(v.d>=2){const on=lit(v),s=on||v===PEEK?Math.max(.3,v.s*1.15):v.s;M1.makeScale(s,s,s).setPosition(v.x,v.y,0);E.nd.setMatrixAt(a,M1);v===PEEK||!v.n&&on?cA.set(AC):cA.set(signC((blue(v)-.5)*2));if(!v.n&&!on)cA.set(0x64748B);E.nd.setColorAt(a++,cA)}
+      if(v.d>=1){const u=v.up,x0=u.x,y0=u.y-(u.d<2?(u.d?.72:.8):u.s*.5),x1=v.x,y1=v.y+(v.d<2?.72:v.s*.5),dx=x1-x0,dy=y1-y0,l=Math.hypot(dx,dy),on=lit(v),r=v.n/N,w=on?.13:Math.min(v.d<2?1:v.s*.7+.02,.022+.34*r);
+        Q1.setFromAxisAngle(Zx,Math.atan2(-dx,dy));M1.compose(V3((x0+x1)/2,(y0+y1)/2,-.25+(on?.1:0)),Q1,V3(w,l,w));E.eg.setMatrixAt(e,M1);on?cB.set(AC):cB.set(0x7DA2C8).multiplyScalar(.22+.6*Math.sqrt(r));E.eg.setColorAt(e++,cB)}
+    }
+    E.nd.count=a;E.eg.count=e;[E.nd,E.eg].forEach(m=>{m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true});
+    E.l2.forEach(l=>{const v=l.node;if(v)lit(v)?l.p.set(v.x+(v.x<v.up.x-.2?-.86:.86),v.y+.5,.3):l.p.set(v.x,v.y-.62,.3)});E.lp.forEach(l=>{const v=l.node;if(v)l.p.set(v.x+(v.d<2?1.15:.62)*(tall()?1.7:1),v.y+(v.d<2?.75:.1),.6)});
+    if(kind()==='sim'&&!E.ball.busy())E.ball.place(ballAt());
+  }
+  if(v4)frame4(t,dt);
+}
+const spot=v=>V3(v.x,v.y+(v.d<2?.35:v.s*.5+.1),.75);
+const ballAt=()=>{const x=SIM;if(!x||!x.ph)return spot(ROOT);const i=x.ph===1&&x.hl!==undefined?x.hl:x.ph===4?(x.up===undefined?0:x.up):x.path.length-1;return spot(x.path[Math.min(i,x.path.length-1)])};
+/* 四子棋：一面立着的石墙 */
+const X4=c=>(c-3)*1.05,Y4=r=>(r-2.5)*1.05;
+function buildC4(){
+  const g=new THREE.Group();g.add(MV.boxMesh(7.9,6.7,.3,MV.mat('body'),0,0,-.5));E.c4c=[];
+  for(let c=0;c<7;c++)for(let r=0;r<6;r++){const m=MV.boxMesh(.96,.96,.1,MV.mat((c+r)%2?'foot':'dark'),X4(c),Y4(r),-.32);m.userData.col=c;g.add(m);E.c4c.push(m)}
+  for(let c=0;c<=7;c++)g.add(MV.boxMesh(.12,6.5,.5,MV.mat('top2'),X4(c-.5),0,-.1));
+  g.add(MV.boxMesh(8.7,.34,1.9,MV.mat('top'),0,-3.42,.1),MV.boxMesh(7.4,.5,1.5,MV.mat('body'),0,-3.84,.1),MV.boxMesh(4.6,.4,1,MV.mat('foot'),0,-4.28,.1));
+  [-1,1].forEach(s=>{g.add(MV.boxMesh(.5,7.2,.8,MV.mat('prop'),s*4.1,.35,-.15),MV.boxMesh(.74,.26,1,MV.mat('top'),s*4.1,4.05,-.15),MV.boxMesh(.3,.4,.3,MV.mat('prop'),s*4.1,4.36,-.15))});
+  E.b4=[];E.bl4=[];for(let c=0;c<7;c++){const m=new THREE.Mesh(GEO.b,lam(0xDCE7F5,.12));m.visible=false;m.userData.col=c;g.add(m);E.b4.push({m,h:0,t:0});E.bl4.push(S.label('',[X4(c),3.6,0],{group:'c4',cls:'g',when:()=>!!E.bl4[c].txt}));S.label(String(c+1),[X4(c),-3.2,1.15],{group:'c4',cls:'il'})}
+  E.p4=[...Array(42)].map(()=>{const p=[new THREE.Mesh(GEO.b,lam(PB,.35)),new THREE.Mesh(GEO.c,lam(NB,.35))];p[0].scale.set(.66,.66,.42);p[1].scale.set(.76,.5,.76);p[1].rotation.x=Math.PI/2;p.forEach(m=>{m.visible=false;m.userData.p4=1;g.add(m)});return p});
+  E.w4=[...Array(4)].map(()=>{const m=MV.boxMesh(1,1,.12,mint(),0,0,-.24);m.visible=false;g.add(m);return m});
+  E.hv=new THREE.Mesh(GEO.b,lam(PB,.5,.45));E.hv.scale.set(.66,.66,.42);E.hv.visible=false;g.add(E.hv);S.add('c4',g);S.box('c4',{x:0,y:.8,w:9.4,h:10.4});
+}
+function sync4(){   // 照着棋谱把棋子摆好；新落的那颗从顶上掉下来
+  if(!S)return;const g=C4;E.p4.forEach((p,i)=>{const cell=g.cells[i],on=cell!==undefined,me=(i%2?2:1)===ME;p.forEach((m,j)=>{const v=on&&(j===0)===me;if(v&&!m.visible){m.userData.t0=NV.clock();m.userData.y0=3.5;m.userData.fall=!g.snap&&i===g.cells.length-1}m.visible=v;if(v){m.userData.y1=Y4(Math.floor(cell/7));m.position.set(X4(cell%7),m.userData.y1,-.02)}})});g.snap=false;
+  const L=g.b.over===1||g.b.over===2?line4(g.b):null;E.w4.forEach((m,i)=>{m.visible=!!L;if(L)m.position.set(X4(L[i]%7),Y4(Math.floor(L[i]/7)),-.24)});bars4()}
+function line4(b){const {W,H,K}=b.g;for(let i=0;i<W*H;i++)if(b.b[i])for(const [dx,dy] of RAY){const L=[];for(let k=0;k<K;k++){const x=i%W+k*dx,y=Math.floor(i/W)+k*dy;if(x<0||x>=W||y<0||y>=H||b.b[y*W+x]!==b.b[i])break;L.push(y*W+x)}if(L.length===K)return L}return null}
+function bars4(){const r=C4.root,b=r&&r.n>6?best(r):null;for(let c=0;c<7;c++){const k=r&&r.kids.find(k=>k.mv===c),f=k&&r.n?k.n/r.n:0;E.b4[c].t=f*2;E.b4[c].m.material=k&&k===b?mint():lam(0xDCE7F5,.12);setL(E.bl4[c],k?pct(f):'',k&&k===b?GN:'')}}
+function frame4(t,dt){
+  E.b4.forEach((b,c)=>{b.h+=(b.t-b.h)*(NV.RM?1:1-Math.exp(-dt*10));b.m.visible=b.h>.01;b.m.scale.set(.6,Math.max(.01,b.h),.6);b.m.position.set(X4(c),3.4+b.h/2,-.25);E.bl4[c].p.set(X4(c),3.4+b.h+.3,0)});
+  E.p4.forEach(p=>p.forEach(m=>{if(!m.visible)return;const d=m.userData;if(!d.fall||NV.RM){m.position.y=d.y1;return}const h=d.y0-d.y1,T=Math.sqrt(h/22),u=t-d.t0;if(u<T)m.position.y=d.y0-22*u*u;else{const v=u-T,B=.2;m.position.y=d.y1+(v<B?.1*Math.sin(Math.PI*v/B):0);if(v>=B)d.fall=false}}));
+}
+/* ---------- 指到和点到 ---------- */
+/* 树上的方块很小，按屏幕上的距离找最近的一个，12 像素以内都算点中 */
+const nodeAt=e=>{const h=S.pick(e,E.mb.filter(b=>b.node).flatMap(b=>b.tiles));if(h)return E.mb[h.object.userData.mb].node;const r=S.renderer.domElement.getBoundingClientRect(),q=V3(0,0);let bd=12,bv=null;for(const v of E.list){if(v.d<2)continue;q.set(v.x,v.y,0).project(S.camera);const d=Math.hypot((q.x+1)/2*r.width-e.clientX+r.left,(1-q.y)/2*r.height-e.clientY+r.top);if(d<bd){bd=d;bv=v}}return bv};
+const cellAt=e=>{const h=S.pick(e,[...E.bb.tiles,...E.col.filter(c=>c.m.visible).map(c=>c.m)]);return h?h.object.userData.cell:null};
+const colAt=e=>{const h=S.pick(e,[...E.c4c,...E.b4.filter(b=>b.m.visible).map(b=>b.m)]);return h?h.object.userData.col:null};
+function nodeTip(v){const p=pathOf(v),c=[...boardOf(v).b];return `<span style="display:flex;gap:10px;width:max-content;max-width:250px"><svg width="66" height="66" viewBox="0 0 66 66" style="flex:none">${sb(c,0,0,66,{hi:v.up?v.mv:-1})}</svg><span>${p.length?p.map(u=>CN[u.mv]).join(' → '):'现在的局面'}<br>走过 ${v.n} 遍${v.up&&v.n?`<br>${WHO[v.who]}平均得 ${fmt(v.w/v.n)} 分`:''}${v.over?'<br>'+RES[v.over]:''}</span></span>`}
+function hoverAt(e){
+  if(S.visible('c4')){const c=colAt(e),ok=c!==null&&C4.b.turn===ME&&!C4.b.over&&!C4.think&&C4.b.h[c]<6;E.hv.visible=ok;if(ok)E.hv.position.set(X4(c),Y4(C4.b.h[c]),-.02);if(c===null)return null;const k=C4.root&&C4.root.kids.find(k=>k.mv===c);return {html:`第 ${c+1} 列${k&&k.n?`：刚才走过 ${int(k.n)} 遍，平均 ${fmt(k.w/k.n)} 分`:''}`}}
+  if(S.visible('tr')){const v=nodeAt(e);if(v)return {html:nodeTip(v)}}
+  if(S.visible('bd')){const i=cellAt(e);if(i===null)return null;if(B0.b[i])return {html:`${CN[i]}：${WHO[B0.b[i]]}的棋子`};if(kind()==='flat'){const j=F.ms.indexOf(i);return {html:`${CN[i]}：乱走 ${F.n[j]} 遍，平均 ${F.n[j]?fmt(F.w[j]/F.n[j]):'—'} 分`}}const k=ROOT.kids.find(k=>k.mv===i);return {html:`${CN[i]}：${k?`走过 ${k.n} 遍，平均 ${fmt(k.w/k.n)} 分`:'还没走过'}`}}
+  return null;
+}
+function clickAt(e){
+  if(S.visible('c4')){const c=colAt(e);if(c!==null)userDrop(c);return}
+  if(S.visible('tr')){const v=nodeAt(e);if(v&&kind()!=='sim'){PEEK=PEEK===v||!v.up?null:v;ctl.setPlay(false);after();return}}
+  if(kind()==='flat'&&S.visible('bd')){const i=cellAt(e);if(i!==null&&!B0.b[i])playLine(i)}
+}
+/* ---------- 四子棋：谁先走、每手搜多少遍 ---------- */
+let ME=1,SIMS=1000,C4=null;
+const newC4=()=>{C4={b:new Board(GAMES.c4),hist:[],cells:[],root:null,think:0,r:NV.rng(SEED),snap:true}};
+const root4=()=>newNode(C4.b,-1,null),search4=(n,r=C4.r)=>{while(C4.root.n<n)simulate(C4.root,C4.b,S2,r)};
+function startC4(){newC4();if(ME===2)think(1);else{C4.root=root4();search4(SIMS,NV.rng(SEED))}if(S)sync4()}   // 开局先替你搜一遍，用另一串随机数
+function think(who){C4.think=who;C4.root=root4();if(!S||NV.RM){search4(SIMS);doneThink()}else after()}
+function doneThink(){const mv=best(C4.root).mv;C4.think=0;drop4(mv)}
+function drop4(c){const g=C4;g.cells.push(g.b.play(c));g.hist.push(c);if(S)sync4();if(!g.b.over&&g.b.turn!==ME)at(()=>think(3-ME),NV.RM?0:.75);after()}
+function userDrop(c){const g=C4;if(!g||g.think||g.b.over||g.b.turn!==ME||g.b.h[c]>=6)return;ctl.setPlay(false);if(S)E.hv.visible=false;drop4(c)}
+function undo4(){const g=C4;finishAnim();g.think=0;let k=0;while(g.hist.length&&(k===0||(g.hist.length%2?2:1)!==ME)){g.hist.pop();k++}const h=g.hist,r=g.r;newC4();C4.r=r;h.forEach(c=>{C4.cells.push(C4.b.play(c));C4.hist.push(c)});if(S)sync4();after()}
+
+/* ---------- 画面和步骤 ---------- */
+function paint(){const k=kind();if(k==='c4'){bars4();return}if(k==='flat'){showBoard();return}layout(SNAP);SNAP=false;showBoard()}
+let SNAP=true;
+function refresh(){if(S)paint();ui()}
+const after=()=>{refresh();ui(true)};
+function finishAnim(){if(timers.length){timers.forEach(clearTimeout);timers=[]}playing=false;if(SIM){SIM.shown=SIM.roll.length;SIM.hl=SIM.up=undefined;SIM.lev=SIM.lev||0}if(PV)PV.k=PV.ms.length;if(PEEK&&PEEK.ms)PEEK.k=PEEK.ms.length;if(S)E.ball.stop();if(C4)C4.think=0}
+const at=(f,s)=>timers.push(setTimeout(f,s*1000));
+const fitFor=i=>{const s=STEPS[i];if(s.kind==='c4')return S.fit(['c4'],S.DIR,1);return S.fit(s.kind==='flat'?['bd1']:s.kind==='sim'?['bd','tr1']:s.fo,S.DIR,s.kind==='flat'?.98:.93)};
+/* 演示一个动作，返回大概要几秒 */
+function runPhase(anim,t0=0){
+  const x=SIM,ph=x.ph+1;if(!anim||!S||NV.RM){doPhase(x);return 0}
+  if(ph===1){const len=pathOf(select(ROOT,x.b.copy(),C)).length;at(()=>{doPhase(x);x.hl=0;after();const n=x.path.length-1;for(let j=0;j<n;j++){at(()=>{x.lev=j;ui(true)},.2+j*1.5);at(()=>{x.hl=j+1;E.ball.hop(spot(x.path[j+1]),{dur:.5});after();x.lev=j;ui(true)},1.1+j*1.5)}at(()=>{x.hl=undefined;after()},1.3+n*1.5)},t0);return 1.6+len*1.5}
+  if(ph===2){at(()=>{doPhase(x);after();if(x.isNew){E.ball.hop(V3(x.v.tx,x.v.ty+.4,.75),{dur:.6,delay:.15});S.spark(spot(x.leaf),V3(x.v.tx,x.v.ty,.2),{dur:.5,color:NV.colors().res})}},t0);return 1.2}
+  if(ph===3){const most=x.b.over?0:x.b.legal().length;at(()=>{doPhase(x);x.shown=0;after();x.roll.forEach((_,j)=>at(()=>{x.shown=j+1;showBoard();ui(true)},.4+j*.5))},t0);return .9+most*.5}
+  at(()=>{doPhase(x);const n=x.path.length;x.up=n-1;after();for(let j=n-1;j>=0;j--)at(()=>{x.up=j;if(j<n-1){S.spark(spot(x.path[j+1]),spot(x.path[j]),{dur:.45,color:NV.flowColor(x.over===1?1:-1,'fwd')});E.ball.hop(spot(x.path[j]),{dur:.4})}marks()},(n-1-j)*.55);at(()=>{x.up=undefined;after()},n*.55+.2)},t0);return x.path.length*.55+.6;
+}
+/* 双方都认真下，一步步摆出来 */
+function playLine(m){ctl.setPlay(false);finishAnim();training=false;PEEK=null;if(PV&&PV.ms[0]===m){PV=null;after();return}showLine(m)}
+function showLine(m){PV=lineFrom(m);if(S&&!NV.RM){PV.k=0;PV.ms.forEach((_,j)=>at(()=>{PV.k=j+1;showBoard();ui(true)},.35+j*.95))}after()}
+function playFlat(){finishAnim();training=false;PV=null;const i=F.t%F.ms.length,x=flatOnce(F);PEEK={ms:[F.ms[i],...x.roll],over:x.over,k:0};if(!S||NV.RM)PEEK.k=PEEK.ms.length;else PEEK.ms.forEach((_,j)=>at(()=>{PEEK.k=j+1;showBoard()},.15+j*.45));after()}
+function go(i,{anim}){
+  finishAnim();training=false;const was=cur;cur=i;const s=STEPS[i],k=s.kind;PV=PEEK=null;SNAP=true;
+  if(!quiet){PI=0;SEED=1;C=S2;setPos()}
+  if(k==='flat'){newF();goalN=s.pre||s.run;if(anim&&!s.pre)training=true;else flatTo(goalN)}
+  if(k==='all'){newTree();treeTo(500);goalN=500}
+  if(k==='grow'){newTree();goalN=s.run;if(anim&&!quiet)training=true;else if(!quiet)treeTo(goalN)}
+  if(k==='sim'){newTree();treeTo(DEM);SIM=newSim();while(SIM.ph<s.ph-(anim?1:0))doPhase(SIM);if(anim)runPhase(true,.8)}
+  if(k==='c4'&&!quiet)startC4();
+  if(S){['bd','tr','c4','bl'].forEach(g=>{const on=gOn(g,i),old=was!==i&&gOn(g,was);S.show(g,on,on?(!anim||old?-1:.1):0)});S.clearSparks()}
+  syncCtl();refresh();if(S)S.fly(fitFor(i));
+  if(s.pv){if(anim)at(()=>showLine(4),1);else showLine(4)}
+  ui(true);
+}
+const gOn=(g,i)=>g==='bl'?STEPS[i].kind==='sim':onAt(g,i);
+setPos();newTree();newF();newC4();
+try{if(window.THREE&&THREE.OrbitControls&&window.NV&&window.MV){build();$('#load').remove()}}catch(e){S=null;console.error(e)}
+if(!S)$('#load').textContent='3D 视图加载失败，公式、代码和读数仍可使用。';
+const ctl=NV.steps({steps:STEPS,dots:$('#dots'),prev:$('#prev'),next:$('#next'),play:$('#play'),onGo:go,dwell:16});
+ctl.start();
+$('#ov').addEventListener('click',()=>{ctl.setPlay(false);ctl.go(0)});
+
+/* ---------- 控件 ---------- */
+function syncCtl(){press('[data-sd]',b=>+b.dataset.sd===SEED);press('[data-sp]',b=>(b.dataset.sp==='1')===FAST);press('[data-cc]',b=>+CS[b.dataset.cc][0]===C);press('[data-ps]',b=>+b.dataset.ps===PI);press('[data-sm]',b=>+b.dataset.sm===SIMS);press('[data-me]',b=>+b.dataset.me===ME)}
+syncCtl();
+const manual=()=>{ctl.setPlay(false);finishAnim();training=false;PEEK=null};
+const click=(id,f)=>$(id).addEventListener('click',f),each=(sel,f)=>$$(sel).forEach(b=>b.addEventListener('click',()=>f(b.dataset)));
+const byClick=(id,sel,f)=>$(id).addEventListener('click',e=>{const b=e.target.closest(sel);if(b)f(b.dataset)});
+/* 换了局面、随机数或 c，从头来 */
+function restart(run){manual();SNAP=true;const k=kind();if(k==='flat'){newF();goalN=st().pre||600;training=!!run}else if(k==='sim'){newTree();treeTo(DEM);SIM=newSim()}else{if(k==='all'){quiet=true;ctl.go(7,false);quiet=false}newTree();goalN=C===S2&&PI<2?500:3000;training=!!run}syncCtl();after()}
+each('[data-sd]',d=>{SEED=+d.sd;restart(true)});each('[data-ps]',d=>{PI=+d.ps;setPos();restart(true)});each('[data-cc]',d=>{C=CS[d.cc][0];restart(true)});each('[data-sp]',d=>{FAST=d.sp==='1';syncCtl()});
+click('#bF1',()=>{ctl.setPlay(false);playFlat()});
+click('#bFlat',()=>{const t=training;manual();PV=null;if(!t){goalN=F.t>=3000?F.t+3000:3000;training=true}after()});
+click('#bFR',()=>{restart(false)});
+click('#bPhase',()=>{manual();if(!SIM||SIM.ph>=4)SIM=newSim();runPhase(true);after()});
+click('#bOne',()=>{manual();if(!SIM||SIM.ph>=4)SIM=newSim();const step=()=>{if(SIM.ph>=4)return;const d=runPhase(true);if(!S||NV.RM)step();else at(step,d)};step();after()});
+click('#bTen',()=>{manual();while(SIM&&SIM.ph&&SIM.ph<4)doPhase(SIM);treeTo(ROOT.n+10);SIM=newSim();after()});
+click('#bSR',()=>restart(false));
+byClick('#slT','[data-lv]',d=>{manual();SIM.lev=+d.lv;ui(true)});byClick('#cdL','[data-ln]',d=>playLine(+d.ln));
+click('#bGrow',()=>{if(kind()==='all'){quiet=true;ctl.go(7,false);quiet=false;newTree();goalN=500;training=true;SNAP=true;after();return}const t=training;manual();if(!t){if(ROOT.n>=3000){newTree();SNAP=true}goalN=3000;training=true}after()});
+click('#bGR',()=>{restart(false)});
+each('[data-col]',d=>userDrop(+d.col));each('[data-sm]',d=>{SIMS=+d.sm;syncCtl();if(C4&&!C4.hist.length)startC4();after()});each('[data-me]',d=>{ME=+d.me;manual();startC4();syncCtl();after()});
+click('#bNew',()=>{manual();startC4();after()});click('#bUndo',()=>{ctl.setPlay(false);undo4()});click('#bHelp',()=>{ctl.setPlay(false);if(C4.b.turn===ME&&!C4.b.over&&!C4.think)think(ME)});
+$$('[data-try]').forEach(b=>b.addEventListener('click',()=>{
+  const [k,v,w]=b.dataset.try.split(':');manual();quiet=true;
+  if(k==='c4'){SIMS=+v;SEED=1;ME=1;ctl.go(8,false);startC4()}else{PI=+v;C=CS[+w][0];SEED=k==='grow'?1:+k;setPos();ctl.go(7,false);newTree();goalN=3000;training=true}
+  quiet=false;syncCtl();after();$('#stage').scrollIntoView({behavior:NV.RM?'auto':'smooth',block:'center'});
+}));
+/* ---------- 后台 ---------- */
+let lastT=NV.clock();
+(function tick(){requestAnimationFrame(tick);const now=NV.clock(),dt=Math.min(.1,now-lastT);lastT=now;
+  if(C4&&C4.think&&kind()==='c4'){search4(Math.min(SIMS,C4.root.n+Math.ceil(SIMS/45)));if(S)bars4();if(C4.root.n>=SIMS)doneThink();else ui();return}
+  if(!training)return;const k=kind();
+  if(k==='flat'){acc+=dt*(goalN>600?700:130);while(acc>=1&&F.t<goalN){flatOnce(F);acc--}if(S)showBoard();if(F.t>=goalN)training=false}
+  else if(k==='grow'){acc+=dt*(FAST?(ROOT.n<500?110:500):6);let n=0;while(acc>=1&&ROOT.n<goalN){simulate(ROOT,B0,C,RND);acc--;n++}if(n&&S){layout();showBoard()}if(ROOT.n>=goalN)training=false}
+  else training=false;
+  ui(!training);
+})();
+}
+</script>
+</body>
+</html>

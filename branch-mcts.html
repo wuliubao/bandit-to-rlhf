@@ -169,7 +169,7 @@
     <div><b>会走就行的规则</b><span>第3层要一张转移概率表 P，这里只要能问一句“走这一步会怎样”。</span></div>
     <div><b>平均分加补贴</b><span>第1层的 UCB 原样搬来，每个点都是一台小小的老虎机。</span></div>
     <div><b>走到底再打分</b><span>第4层的蒙特卡洛，名字里的“蒙特卡洛”就是它。</span></div>
-    <div><b>两张网络</b><span>AlphaZero 用第8层的 π 决定先试哪几步，用第9层的 V 代替乱走。</span></div>
+    <div><b>请网络帮忙</b><span>AlphaZero 用第8层的 π 决定先试哪几步，用第9层的 V 代替乱走，两样出自同一张网络。</span></div>
   </div>
   <h2 style="margin-top:36px">这棵树后来</h2>
   <div class="parts">
@@ -207,7 +207,7 @@
     <p class="here"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯；井字棋里看树怎么长歪，再和它下四子棋（这一页）。<em>第 04 讲，接在第3层后面。</em></span></p>
     <a href="branch-ddpg.html"><b>支线</b><span><i>连续动作：DDPG</i>：两关节机械臂，Actor 直接说使多大劲，沿着 Critic 那座山往上挪；和切成格子的 DQN、PPO 比。<em>第 15、21 讲，接在第9层后面。</em></span></a>
     <a href="branch-imitation.html"><b>支线</b><span><i>模仿学习和逆向 RL</i>：照抄老司机，走偏一点就越错越远，DAgger 怎么治；从园丁的脚印反推他在意什么，换张地图照样会走。<em>第 14 讲，接在第7层后面。</em></span></a>
-    <a href="branch-offline.html"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
+    <a href="branch-offline.html"><b>支线</b><span><i>离线强化学习：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
   </div>
 </div>
 </div></section>
@@ -327,7 +327,7 @@ const STEPS=[
 {t:'和它下盘四子棋',on:['c4'],fo:['c4'],kind:'c4',
  d:'做法一点没变，只把棋盘换大：七列六行，棋子往下落，先连成四颗的赢，横、竖、斜都算。它每一手都从头搜一遍，棋盘顶上的柱子是每一列走过多少遍，边搜边长。除了规则，没人教过它怎么下。点一列落子。',
  f:()=>['\\text{一共约 }4.5\\times10^{12}\\text{ 个局面}',`\\text{它每一手只试 }\\textcolor{#00F2A9}{${int(SIMS).replace(',','{,}')}}\\text{ 遍}`],
- fw:'AlphaGo 和 AlphaZero 用的就是这棵树，另外加上两张网络：一张猜哪几步值得先试，是第8层的 π；一张估现在几分，是第9层的 V。'}
+ fw:'AlphaGo 和 AlphaZero 用的就是这棵树，另外请网络来帮忙：猜哪几步值得先试，是第8层的 π；估现在几分，是第9层的 V。AlphaGo 用两张网络，AlphaZero 合成了一张。'}
 ];
 const onAt=(g,i)=>STEPS[i].on.includes(g);
 /* ---------- 面板里的图 ---------- */
@@ -358,7 +358,7 @@ function drawCurve(id,K,now){
 }
 /* 第 3 步：每一枝的平均分和补贴 */
 function drawSel(){
-  const x=SIM;if(!x||!x.rows.length){$('#slT').innerHTML='';put('#slS',10,'');$('#slN').textContent=x&&x.ph?'这一遍在最上面就停下了：还有走法没试过。':'按“下一个动作”，开始挑。';return}
+  const x=SIM;if(!x||!x.rows.length){$('#slT').innerHTML='';put('#slS',10,'');$('#slN').textContent=x&&x.ph?'这一遍在最上面就停下了：还有走法没试过。':'按「下一个动作」，开始挑。';return}
   const lev=x.lev||0,rows=x.rows[lev],who=lev%2?2:1,P=pick0(),mx=Math.max(1.6,...rows.map(r=>r.q+r.u)),W=v=>v/mx*150;
   $('#slT').innerHTML=x.rows.map((_,i)=>`<button type="button" data-lv="${i}" class="${i===lev?'on':''}" aria-pressed="${i===lev}">第 ${i+1} 次挑：${WHO[i%2?2:1]}</button>`).join('');
   put('#slS',rows.length*26+4,rows.map((r,i)=>{const y=4+i*26,on=r===P;return T(0,y+13,CN[r.mv],{c:on?GN:'#CBD5E1',b:on})+T(58,y+13,r.n+' 遍',{a:'middle',s:11,c:'#64748B'})+`<rect x="82" y="${y+2}" width="${Math.max(1,W(r.q))}" height="15" fill="${who===1?BL:OR}"/><rect x="${83+W(r.q)}" y="${y+2}" width="${W(r.u)}" height="15" fill="#64748B"/>`+T(90+W(r.q+r.u),y+14,fmt(r.q+r.u),{c:on?GN:'#E2E8F0',b:on})}).join(''));
@@ -395,7 +395,7 @@ function ui(force){
   if(k==='flat'){const m=flatBest(F),i=F.ms.indexOf(m),r=F.t>=F.ms.length;set(1,'乱走了几遍',int(F.t));set(2,'分最高的',r?CN[m]:'—');set(3,'它的平均分',r?fmt(F.w[i]/F.n[i]):'—');set(4,'标准答案',goodMv().map(m=>CN[m]).join('、'));
     $('#status').innerHTML=PV?`双方都认真下：${PV.ms.slice(0,PV.k).map((m,i)=>`${WHO[i%2?2:1]}${CN[m]}`).join('，')}${PV.k>=PV.ms.length?`。${RES[PV.over]}。`:'……'}`:PEEK?`这一遍乱走，${RES[PEEK.over]}。`:`${POS[PI].d}`;$('#bFlat').textContent=training?'暂停':'一直乱走'}
   else if(k==='c4'){const g=C4,ov=g.b.over,[n,d]=g.root?depthOf(g.root):[0,0];set(1,'搜了几遍',g.root?int(g.root.n):'—');set(2,'最深看几步',g.root?d:'—');set(3,g.root&&3-g.root.who===ME?'蓝方估分':'它的估分',g.root&&g.root.n>6?fmt(best(g.root).w/best(g.root).n):'—');set(4,'第几手',g.hist.length);
-    $('#status').textContent=ov?(ov===3?'棋盘满了，和棋。':ov===ME?'你赢了。把它的遍数调高，再来一盘？':'它赢了。点“悔一步”，看看刚才还有没有救。'):g.think?`${g.think===ME?'正在替你想':'它在想'}……`:'轮到你了，你是蓝方，点一列落子。';
+    $('#status').textContent=ov?(ov===3?'棋盘满了，和棋。':ov===ME?'你赢了。把它的遍数调高，再来一盘？':'它赢了。点「悔一步」，看看刚才还有没有救。'):g.think?`${g.think===ME?'正在替你想':'它在想'}……`:'轮到你了，你是蓝方，点一列落子。';
     $('#bUndo').disabled=!g.hist.some((_,i)=>(i%2?2:1)===ME)||!!g.think;$('#bHelp').disabled=!!ov||!!g.think||g.b.turn!==ME;$$('[data-col]').forEach(b=>b.disabled=!!ov||!!g.think||g.b.turn!==ME||g.b.h[+b.dataset.col]>=6)}
   else{const [n,d]=treeSize(),b=ROOT.n>=ROOT.kids.length&&ROOT.kids.length?best(ROOT):null;set(1,'试了几遍',int(ROOT.n));set(2,'走得最多的',b?CN[b.mv]:'—');set(3,'它的平均分',b?fmt(b.w/b.n):'—');set(4,'树上几个点',int(n-1));
     if(k==='sim'){const x=SIM,p=x?x.ph:0;press('[data-pp]',e=>+e.dataset.pp===p);$('#bPhase').textContent=p>=4||!x?'开始下一遍':`下一个动作：${PHN[p+1]}`;$('#status').textContent=!x?`试完 ${ROOT.n} 遍。`:p===0?`第 ${x.no} 遍，还没开始。`:p===1?`第 ${x.no} 遍，选择：${x.path.slice(1).map(u=>CN[u.mv]).join(' → ')||'停在最上面'}。`:p===2?(x.isNew?`第 ${x.no} 遍，扩展：长出${CN[x.v.mv]}。`:'这个点已经分出胜负，没有新的点可长。'):p===3?`第 ${x.no} 遍，模拟：${x.roll.length?`乱走 ${x.roll.length} 步，${RES[x.over]}`:'已经分出胜负，不用走了'}。`:`第 ${x.no} 遍，回溯：${x.path.length} 个点都改好了。`}

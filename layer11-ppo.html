@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>强化学习 第11层 PPO</title>
-<meta name="claude:search" content="强化学习第11层：PPO。概率比 π新/π旧 改到 1±ε 就不再给好处，min(rA, clip(r)A)，梯度变成 0。3D 裁剪曲面，128 步在曲面上各自走到边上停住；同一批反复学 40 遍，裁剪和不裁剪比真的平均回报；石板路上跑 600 局和第10层的 TRPO 比；再换成小车立杆 CartPole，Actor 和 Critic 用两张 32 个 ReLU 的小网络，还是同一行裁剪。">
+<meta name="claude:search" content="强化学习第11层：PPO。概率比 π新/π旧 改到 1±ε 就不再给好处，min(qA, clip(q)A)，梯度变成 0。3D 裁剪曲面，128 步在曲面上各自走到边上停住；同一批反复学 40 遍，裁剪和不裁剪比真的平均回报；石板路上跑 600 局和第10层的 TRPO 比；再换成小车立杆 CartPole，Actor 和 Critic 用两张 32 个 ReLU 的小网络，还是同一行裁剪。">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -44,7 +44,7 @@
 <body>
 <header class="band"><div class="in">
 <h1>第11层：改够了就停，PPO</h1>
-<p>第10层用 TRPO 管住每次改动，管得住，可是要算 F、解方程、来回查。PPO（近端策略优化）只加一行裁剪：同一批数据照样乘概率比反复学，比值改到 1 ± ε 就不再给好处，这一步自己就停了。前四步还在悬崖石板路上，和 TRPO、和不裁剪直接比；后两步换成小车立杆，Actor 和 Critic 换成小网络，学的还是这一行。</p>
+<p>第10层用 TRPO 管住每次改动，管得住，可是要算 F、解方程、来回查。PPO（近端策略优化）用一行裁剪做到差不多的事。前四步还在悬崖石板路上，和 TRPO、和不裁剪直接比；后两步换成小车立杆，看同一行代码换个环境还灵不灵。</p>
 </div></header>
 
 <section class="band main"><div class="in">
@@ -88,7 +88,7 @@
   </div>
   <div class="side" id="sw" hidden>
     <div class="seg" role="group" aria-label="看好的步还是差的步" style="margin-top:0"><button type="button" data-sg="1">好的步，A = 1</button><button type="button" data-sg="-1">差的步，A = −1</button></div>
-    <label class="row" for="sR" style="margin-top:12px"><span class="sym">r</span><input type="range" id="sR" min="0" max="2" step="0.01" value="1" aria-label="概率比 r"><output id="vR">1.00</output></label>
+    <label class="row" for="sR" style="margin-top:12px"><span class="sym">q</span><input type="range" id="sR" min="0" max="2" step="0.01" value="1" aria-label="概率比 q"><output id="vR">1.00</output></label>
     <svg id="swSvg" viewBox="0 0 300 138" role="img" aria-label="一步的好处随概率比怎么变"></svg>
     <p id="swT"></p>
   </div>
@@ -121,7 +121,7 @@
 <div>
   <h2>这些零件后面去哪了</h2>
   <div class="parts">
-    <div><b>裁剪的 PPO</b><span>第12层微调大模型时原样用上：每个字是一步，奖励由一个学出来的奖励模型打。</span></div>
+    <div><b>裁剪的 PPO</b><span>第12层微调语言模型时原样用上：每个字是一步，奖励由一个学出来的奖励模型打。</span></div>
     <div><b>概率比</b><span>第13层的 GRPO 还是它加裁剪，只是不再要 Critic，优势改成同一个问题的几个回答互相比。</span></div>
     <div><b>KL</b><span>这一层只拿来看，没有当上限。第12层把它放回来，拦着模型别离原来的样子太远。</span></div>
     <div><b>Critic</b><span>第12层还在，给每个字估一个 V；第13层把它拿掉。</span></div>
@@ -156,7 +156,7 @@
     <a href="branch-mcts.html"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯；井字棋里看树怎么长歪，再和它下四子棋。<em>第 04 讲，接在第3层后面。</em></span></a>
     <a href="branch-ddpg.html"><b>支线</b><span><i>连续动作：DDPG</i>：两关节机械臂，Actor 直接说使多大劲，沿着 Critic 那座山往上挪；和切成格子的 DQN、PPO 比。<em>第 15、21 讲，接在第9层后面。</em></span></a>
     <a href="branch-imitation.html"><b>支线</b><span><i>模仿学习和逆向 RL</i>：照抄老司机，走偏一点就越错越远，DAgger 怎么治；从园丁的脚印反推他在意什么，换张地图照样会走。<em>第 14 讲，接在第7层后面。</em></span></a>
-    <a href="branch-offline.html"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
+    <a href="branch-offline.html"><b>支线</b><span><i>离线强化学习：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
   </div>
 </div>
 </div></section>
@@ -328,16 +328,16 @@ const GROUPS=['env','pol',...WALL,'beads','surf','smk','sbd','cart',...CNET];
 const NOCART=['cart',...CNET],ROAD=['env','pol',...WALL,'beads'],SURF=['surf','smk','sbd'];
 const STEPS=[
 {t:'全程总览',all:1,hide:[...SURF,...NOCART],code:[],prefill:600,
- d:'第10层的 TRPO 要算 F、解方程、来回查，才能保证每次只改一点。PPO 换了个省事的办法：同一批照样乘概率比反复学，只是比值改到 1 ± ε 就算够了，再往外不给好处，梯度变成 0，这一步就不再推。代码只多一行。这一页先看这一行在做什么，再在石板路上和 TRPO 比，最后换个环境：小车立杆，Actor 和 Critic 换成小网络，学的还是这一行。',
- f:()=>['r_t = \\dfrac{\\pi_{\\text{新}}(a_t|s_t)}{\\pi_{\\text{旧}}(a_t|s_t)}','L = \\frac1n \\sum_t \\min\\big(r_t A_t,\\ \\mathrm{clip}(r_t)\\,A_t\\big)','\\mathrm{clip}(r)\\text{：把 }r\\text{ 限在 }1-\\varepsilon\\text{ 到 }1+\\varepsilon'],
- fw:'第12层用人的偏好微调大模型，用的就是这个 PPO：一个字算一步，每一步都按这一行来。'},
+ d:'PPO 的办法很省事：同一批照样乘概率比反复学，只是比值改到 1 ± ε 就算够了，再往外不给好处，梯度变成 0，这一步就不再推。代码只多一行。石板路上画的是它跑了 600 局以后的走法。这一页先看这一行在做什么，再和 TRPO 比，最后换成小车立杆，Actor 和 Critic 都换成小网络。',
+ f:()=>['q_t = \\dfrac{\\pi_{\\text{新}}(a_t|s_t)}{\\pi_{\\text{旧}}(a_t|s_t)}','L = \\frac1n \\sum_t \\min\\big(q_t A_t,\\ \\mathrm{clip}(q_t)\\,A_t\\big)','\\mathrm{clip}(q)\\text{：把 }q\\text{ 限在 }1-\\varepsilon\\text{ 到 }1+\\varepsilon'],
+ fw:'第12层用人的喜好微调语言模型，用的就是这个 PPO：一个字算一步，每一步都按这一行来。'},
 {t:'一行裁剪：改够了就不再给好处',show:['surf','smk'],hide:[...ROAD,'sbd',...NOCART],fo:['surf'],code:['clip'],fix:1,sw:1,
- d:'先只看一步。左右是概率比 r：1 是没变，往右是概率变大；前后是优势 A：后面几排是好的步，前面几排是差的步；高低是这一步给的好处。不裁剪时好处是 r × A，好的步概率越大好处越多，没有头。裁剪以后，好的步涨到 1.2 倍、差的步降到 0.8 倍，就平了（灰色那两片）。平的地方坡度是 0，梯度不再推它。只有一头是平的：好的步概率反倒掉了，差的步概率反倒涨了，照样算账，还会被拉回来。',
- f:()=>{const L=clipL(RR,SG,.2),st=stopped(RR,SG,.2);return ['L = \\min\\big(r A,\\ \\mathrm{clip}(r,\\,1-\\varepsilon,\\,1+\\varepsilon)\\,A\\big)',`\\min(${tx(RR*SG,2)},\\ ${tx(Math.max(.8,Math.min(1.2,RR))*SG,2)}) = ${live(L,2)}`,`\\text{坡度} = ${live(st?0:SG,0)}${st?'\\text{，不再推}':'\\text{，还在推}'}`]},
+ d:'先只看一步。左右是概率比 q：1 是没变，往右是概率变大；前后是优势 A：后面几排是好的步，前面几排是差的步；高低是这一步给的好处。不裁剪时好处是 q × A，好的步概率越大好处越多，没有头。裁剪以后，好的步涨到 1.2 倍、差的步降到 0.8 倍，就平了（灰色那两片）。平的地方坡度是 0，梯度不再推它。只有一头是平的：好的步概率反倒掉了，差的步概率反倒涨了，照样算账，还会被拉回来。',
+ f:()=>{const L=clipL(RR,SG,.2),st=stopped(RR,SG,.2);return ['L = \\min\\big(q A,\\ \\mathrm{clip}(q,\\,1-\\varepsilon,\\,1+\\varepsilon)\\,A\\big)',`\\min(${tx(RR*SG,2)},\\ ${tx(Math.max(.8,Math.min(1.2,RR))*SG,2)}) = ${live(L,2)}`,`\\text{坡度} = ${live(st?0:SG,0)}${st?'\\text{，不再推}':'\\text{，还在推}'}`]},
  fw:'第12层里每个字也是这么算：一个字的概率改够了就先停住，不会因为一次高分就改到底。'},
 {t:'128 步，各自走到边上停住',show:['env','pol','beads','sbd'],hide:[...WALL,'smk',...NOCART],fo:['env','surf'],code:['r','clip','loopk'],fix:1,tw:1,kw:1,kScan:12,
  d:'拿第10层那一批来学：128 步，每一步是曲面上的一个白点，左右看它的比值，前后看它的优势。没学之前比值都是 1，排成一条线。反复学起来，好的步多半往右，差的步多半往左，走进灰色那片就变灰，不再推了。可它们没有钉死在边上：128 步共用一份 W，别的步还在推，就把停住的也带着往外滑。学到第 12 遍，好的步最高到了 2.15 倍，差的步最低只剩 0.36。所以裁剪是“不再使劲”，不是“不许超过”。也有些差的步反倒涨了：四个方向的概率加起来是 1，旁边更差的压下去，它就被抬上来。',
- f:()=>{const F=FX.c,r=F.R[KI][T],n=F.R[KI].filter((v,t)=>stopped(v,FX.A[t],.2)).length;return [`\\text{学了 ${KI} 遍，停住 }${live(n,0)}\\text{ / 128 步}`,`\\text{好的步最高 }${live(Math.max(...F.R[KI].filter((v,t)=>FX.A[t]>0)),2)}\\text{，差的步最低 }${live(Math.min(...F.R[KI].filter((v,t)=>FX.A[t]<=0)),2)}`,`\\text{第 ${T+1} 步：}r = ${live(r,2)},\\ A = ${tx(FX.A[T],1)}`]},
+ f:()=>{const F=FX.c,r=F.R[KI][T],n=F.R[KI].filter((v,t)=>stopped(v,FX.A[t],.2)).length;return [`\\text{学了 ${KI} 遍，停住 }${live(n,0)}\\text{ / 128 步}`,`\\text{好的步最高 }${live(Math.max(...F.R[KI].filter((v,t)=>FX.A[t]>0)),2)}\\text{，差的步最低 }${live(Math.min(...F.R[KI].filter((v,t)=>FX.A[t]<=0)),2)}`,`\\text{第 ${T+1} 步：}q = ${live(r,2)},\\ A = ${tx(FX.A[T],1)}`]},
  fw:'第10层的 KL 上限是硬的，裁剪是软的。不少实现会再加一道保险：KL 超过某个数，这一批就提前不学了。'},
 {t:'还会不会学过头',hide:[...WALL,...SURF,'beads',...NOCART],fo:['env'],code:['clip','loopk'],fix:1,kw:2,kScan:40,ball:1,
  d:'还是第10层那个问题：同一批一直学下去，真的平均回报会怎样？不裁剪，12 遍时升到 −120，然后一路掉到 −858。加上裁剪，最好是第 7 遍的 −185，后面也会往回掉，可是慢得多，第 40 遍是 −345。两件事要看清：裁剪没有治好学过头，只是拖慢了它；单看这一批，不裁剪学十来遍反倒涨得更多，只是你事先不知道该停在哪一遍。换成裁剪，早停几遍晚停几遍差别小，这才敢放心地反复学。',
@@ -347,7 +347,7 @@ const STEPS=[
  d:'从头跑 600 局。细线是这一次，粗线是多次平均。平均每局回报升到 −60：PPO 要 28 局、2,100 步，第10层的 TRPO 31 局、2,600 步，不裁剪 48 局、5,300 步。最后 100 局平均 −17，和 TRPO 一样；200 次全都学会了，最差的一次 −23。黄线中间那个坑，是不裁剪的 200 次里有 1 次学崩了。跟“不裁剪”比，真的只多那一行。ε 从 0.05 到 0.5 都是全学会，0.2 最省步数；放宽到 1，就慢得跟不裁剪差不多了。下面可以换 ε，换每批学几遍。',
  f:()=>{const m=PRE[modeKey()],a=v=>v.slice(-20).reduce((x,y)=>x+y,0)/20,L=LN,l=L.ret.slice(-100);
    return [`\\text{这一次：${L.n} 局，${L.steps} 步}`,`\\text{最后 100 局：}${l.length?live(l.reduce((x,y)=>x+y,0)/l.length,1):'-'}`,m?`\\text{多次平均：}${tx(a(m),1)}\\text{，TRPO }${tx(a(PRE.tr),1)}`:'']},
- fw:'这条石板路走到这里就告一段落：从第5层的表格，到特征、网络、直接学概率，再到 PPO。后面换成小车，再换成大模型。'},
+ fw:'这条石板路走到这里就告一段落：从第5层的表格，到特征、网络、直接学概率，再到 PPO。后面换成小车，再换成写诗的语言模型。'},
 {t:'换个环境：小车立杆',show:['cart',...CNET],hide:[...ROAD,...SURF],fo:['cart','ci','ch','pm'],code:['net','clip'],fix:1,cart:1,nw:1,
  d:'小车在轨道上往左或往右推，让上面的杆子别倒：偏过 12 度或者小车出了两头就结束，最多 500 步。状态是四个数：小车的位置、速度，杆子的角度、角速度。φ 和 W 换成两张小网络：四个数进、32 个 ReLU，Actor 出往左、往右两个概率，Critic 出 V。学的还是那一行裁剪，反向传播一路算回去就行。每撑一步给 0.05 分，不给 1 分：分数小，V 才学得准；试过给 1 分，50 次里一次都没学会。右边那张图是它学到的走法：左右是杆子角度，上下是角速度，蓝是往右推，橙是往左推。点下面的按钮看它学到不同时候的样子。',
  f:()=>{const c=LV.s,x=cartIn(c),a=actorOf(liveP(),x).p;return ['\\pi = \\mathrm{softmax}(\\text{网络}(s)),\\quad V = \\text{网络}(s)',`\\text{杆子 }${live(c[2]*180/Math.PI,1)}^\\circ\\text{，往左 }${live(a[0],2)}\\text{，往右 }${live(a[1],2)}`]},
@@ -366,7 +366,7 @@ const done=()=>isCart()?CN.steps>=runTo:LN.n>=runTo;
 function codeLines(){
   const f=isFix()&&!isCart(),clip=f?(cur===3?CLP:true):cfg.clip,eps=f?.2:cfg.eps,ep=f?10:cfg.epochs,L=LL(),st=lastStat(L);
   const n=f&&(cur===2||cur===3)?(CLP||cur===2?FX.c:FX.n).R[KI].filter((v,t)=>stopped(v,FX.A[t],.2)).length:!f&&st?st.n:null,note=clip&&n!==null?`# 停住 ${n} 步`:clip?'# 改够了就停':'';
-  const CLIP=clip?[['        L = torch.min(r * adv, r.clamp(1 - eps, 1 + eps) * adv).mean()',note,1,'clip']]:[['        L = (r * adv).mean()','# 不裁剪',1,'clip']];
+  const CLIP=clip?[['        L = torch.min(q * adv, q.clamp(1 - eps, 1 + eps) * adv).mean()',note,1,'clip']]:[['        L = (q * adv).mean()','# 不裁剪',1,'clip']];
   if(isCart())return [
     ['import gymnasium as gym, torch'],
     ['from torch import nn'],
@@ -391,7 +391,7 @@ function codeLines(){
     ['    adv, g = delta.clone(), 0.0'],
     ['    for t in reversed(range(128)): adv[t] = g = delta[t] + 0.99 * 0.9 * (1 - E[t]) * g'],
     [`    for _ in range(${ep}):`,`# 同一批反复学 ${ep} 遍`,1,'loopk'],
-    ['        r = (logp(X) - old)[range(128), A].exp()','# 概率比',0,'r'],
+    ['        q = (logp(X) - old)[range(128), A].exp()','# 概率比',0,'r'],
     ...CLIP,
     ['        loss = ((critic(X)[:, 0] - adv - v) ** 2).mean() - L','# Critic 一起学'],
     ['        opt.zero_grad(); loss.backward(); opt.step()']];
@@ -415,7 +415,7 @@ function codeLines(){
     ['    for t in reversed(range(128)): adv[t] = g = delta[t] + 0.9 * (1 - D[t]) * g'],
     ['    old, y = logp(X).detach(), adv + X @ w','# 记下旧的概率'],
     [`    for _ in range(${ep}):`,`# 同一批反复学 ${ep} 遍`,1,'loopk'],
-    ['        r = (logp(X) - old)[range(128), A].exp()','# 概率比',0,'r'],
+    ['        q = (logp(X) - old)[range(128), A].exp()','# 概率比',0,'r'],
     ...CLIP,
     ['        opt.zero_grad(); (-L).backward(); opt.step()'],
     ['    for _ in range(10): w = w + 0.5 * ((y - X @ w) @ X) / 128','# Critic 拟合 10 遍']];
@@ -593,7 +593,7 @@ function buildSurf(){
   const wire=new THREE.LineBasicMaterial({color:0x94A3B8,transparent:true,opacity:.55}),seg=(p,q)=>{const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...p),new THREE.Vector3(...q)]),wire);S.add('surf',l)},x0=SX-10.6*SC,x1=SX+10.6*SC,z1=4.6*SD;
   seg([x0,SB,z1],[x1,SB,z1]);seg([x0,SB,-z1],[x0,SB,z1]);seg([x1,SB,-z1],[x1,SB,z1]);
   S.label('<b>裁剪曲面</b><span> 高低是这一步的好处</span>',[SX,SY+1.95,-z1],{group:'surf',title:true});
-  [[0,'0'],[.8,'0.8'],[1,'r = 1'],[1.2,'1.2'],[2,'2']].forEach(([r,t])=>S.label(t,[SX+(r-1)*10*SC,SB-.12,z1+.25],{group:'surf',cls:'sm',minPPU:r===1||r===0||r===2?10:32}));
+  [[0,'0'],[.8,'0.8'],[1,'q = 1'],[1.2,'1.2'],[2,'2']].forEach(([r,t])=>S.label(t,[SX+(r-1)*10*SC,SB-.12,z1+.25],{group:'surf',cls:'sm',minPPU:r===1||r===0||r===2?10:32}));
   S.label('<b>好的步</b>',[x1+.55,SY+.95,-z1*.6],{group:'surf',cls:'end'});S.label('<b>差的步</b>',[x0-.55,SY-.7,z1*.7],{group:'surf',cls:'bad'});
   S.box('surf',{x:SX,y:SY-.2,w:10.4,h:4.7});
   E.mk=new THREE.Mesh(new THREE.SphereGeometry(.17,20,14),new THREE.MeshLambertMaterial({color:0x00F2A9,emissive:0x00F2A9,emissiveIntensity:.5}));S.add('smk',E.mk);
@@ -632,7 +632,7 @@ function buildCart(){
 function hoverAt(e){
   const ms=[];['phi',...WG,'po','pn','rt','cl','A','ra','ci','ch','cp','vh','vv','pm'].forEach(g=>{if(S.visible(g))ms.push(P[g].mesh)});if(S.visible('env'))ms.push(...E.G.meshes);if(S.visible('surf'))ms.push(E.surf);if(S.visible('sbd'))ms.push(E.sb);if(S.visible('beads')&&E.beads.count)ms.push(E.beads);
   const h=S.pick(e,ms);if(!h)return null;const Wl=h.object.userData.wall,k=h.instanceId,b=bat();
-  if(h.object===E.surf){const r=(k%RN)/10,a=SA[Math.floor(k/RN)],L=clipL(r,a,.2);return {html:`r = ${fmt(r,1)}，A = ${fmt(a)}<br>不裁剪 ${fmt(r*a)}，裁剪后 ${fmt(L)}${stopped(r,a,.2)?'（平了，不再推）':''}`}}
+  if(h.object===E.surf){const r=(k%RN)/10,a=SA[Math.floor(k/RN)],L=clipL(r,a,.2);return {html:`q = ${fmt(r,1)}，A = ${fmt(a)}<br>不裁剪 ${fmt(r*a)}，裁剪后 ${fmt(L)}${stopped(r,a,.2)?'（平了，不再推）':''}`}}
   if((h.object===E.sb||h.object===E.beads)&&b){const x=b.B[k],q=probsOf(b.W,x.f),r=q[x.a]/x.p[x.a];return {html:`第 ${k+1} 步：${ARROW[x.a]}，优势 ${fmt(b.A[k],1)}<br>比值 ${fmt(r,2)}${stopped(r,b.A[k],b.eps)?'，停住了':''}`}}
   if(!Wl){const mv=h.object.userData.mv;if(!mv)return null;const p=[mv.c+.5,mv.r+.5];if(dSkip(...p))return {html:inGoal(...p)?'终点：走进来这一局结束':'悬崖：掉下去 −100，回到起点'};
     const s=v=>v.map((u,a)=>ARROW[a]+' '+fmt(u,2)).join('　'),q=piOf(nowW(),p);return {html:isFix()?`(${fmt(p[0],1)}, ${fmt(p[1],1)})<br>旧 ${s(piOf(FX.W0,p))}<br>新 ${s(q)}`:`(${fmt(p[0],1)}, ${fmt(p[1],1)}) 的概率：${s(q)}`}}
@@ -678,7 +678,7 @@ function showBeads(){   // 这一批每一步一根小柱：高度是概率比�
   const x=b.B[T],r=probsOf(b.W,x.f)[x.a]/x.p[x.a];E.gl.p.copy(wpos(x.s,.4+.34*Math.min(4,r)));E.gl.el.innerHTML=`× ${fmt(r,2)}`;E.glOn=!!st.tw;
 }
 const aN=A=>Math.max(-1,Math.min(1,Math.sign(A)*(.12+.88*Math.sqrt(Math.abs(A)/FX.am))));   // 优势差得很悬殊，曲面上按平方根摆，小的才分得开
-function showMark(){const p=sPos(RR,SG,.17);E.mk.position.copy(p);E.mkL.p.copy(p).setY(p.y+.38);const st=stopped(RR,SG,.2);E.mk.material.color.set(st?0x94A3B8:0x00F2A9);E.mk.material.emissive.set(st?0x475569:0x00F2A9);E.mkL.el.innerHTML=`r = ${fmt(RR,2)}${st?'，停住':''}`}
+function showMark(){const p=sPos(RR,SG,.17);E.mk.position.copy(p);E.mkL.p.copy(p).setY(p.y+.38);const st=stopped(RR,SG,.2);E.mk.material.color.set(st?0x94A3B8:0x00F2A9);E.mk.material.emissive.set(st?0x475569:0x00F2A9);E.mkL.el.innerHTML=`q = ${fmt(RR,2)}${st?'，停住':''}`}
 function showSB(){const m=new THREE.Matrix4(),c=new THREE.Color(),R=FX.c.R[KI];R.forEach((r,t)=>{const a=aN(FX.A[t]),sel=t===T,p=sPos(r,a,.1),s=sel?.15:.08;m.makeScale(s,s,s).setPosition(p.x,p.y,p.z);E.sb.setMatrixAt(t,m);c.set(sel?0x00F2A9:stopped(r,FX.A[t],.2)?0x64748B:0xFFFFFF);E.sb.setColorAt(t,c)});E.sb.instanceMatrix.needsUpdate=true;E.sb.instanceColor.needsUpdate=true;
   LK.SB.set([{a:wpos(FX.B[T].s,.45+.34*Math.min(4,R[T])),b:sPos(R[T],aN(FX.A[T]),.1),w:1}])}
 /* 小车：按现在的走法实时走，和训练各走各的 */

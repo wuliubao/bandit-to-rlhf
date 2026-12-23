@@ -44,7 +44,7 @@
 <body>
 <header class="band"><div class="in">
 <h1>第10层：每次只许改这么多</h1>
-<p>第9层攒 32 步、学一次、扔掉，挺浪费；同一段多学几遍，又怕学过头。这一层先解决“旧数据还能不能用”：每一步乘上概率比 π新 / π旧，走法变了也还能接着用，这叫重要性采样。可是走法变得越远，旧数据越不作数，所以再加一条规矩：用 KL 散度量新旧走法差多远，每次改动不许超过 δ，在这个圈子里挑最好的一步。这就是 TRPO（信任域策略优化）。环境、32 个特征、Actor 和 Critic 都不换。</p>
+<p>第9层攒 32 步、学一次、扔掉，挺浪费；同一段多学几遍，又怕学过头。这一层回答两个问题：走法变了，旧数据还能不能用？一次最多能改多少？两个答案合起来，就是 TRPO（信任域策略优化）。环境、32 个特征、Actor 和 Critic 都不换。</p>
 </div></header>
 
 <section class="band main"><div class="in">
@@ -124,9 +124,9 @@
   <h2>这些零件后面去哪了</h2>
   <div class="parts">
     <div><b>概率比</b><span>第11层的 PPO 接着用，只是裁剪到 1 ± ε：比值跑出这个范围，就不再给好处。</span></div>
-    <div><b>KL 和信任域</b><span>第12层微调大模型时，把“离原来的模型多远”的 KL 直接写进奖励里扣分，拦着它别越走越偏。</span></div>
+    <div><b>KL 和信任域</b><span>第12层微调语言模型时，把“离原来的模型多远”的 KL 直接写进奖励里扣分，拦着它别越走越偏。</span></div>
     <div><b>按旧数据算的好处</b><span>第11层的损失就是它改出来的，也是同一批反复学好几遍。算出来在涨、真的在掉，这个毛病第12层还会见到。</span></div>
-    <div><b>重要性采样</b><span>支线的<a href="branch-offline.html" style="color:inherit">离线 RL</a> 走到头：一条新数据都不收，旧数据里没见过的动作，算得再好也不能信。</span></div>
+    <div><b>重要性采样</b><span>支线的<a href="branch-offline.html" style="color:inherit">离线强化学习</a>更彻底：一条新数据都不收，旧数据里没见过的动作，算得再好也不能信。</span></div>
     <div><b>自然梯度和共轭梯度</b><span>到这里为止。参数一多就太贵，第11层的 PPO 就是为了省掉这一套。</span></div>
   </div>
 </div>
@@ -158,7 +158,7 @@
     <a href="branch-mcts.html"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯；井字棋里看树怎么长歪，再和它下四子棋。<em>第 04 讲，接在第3层后面。</em></span></a>
     <a href="branch-ddpg.html"><b>支线</b><span><i>连续动作：DDPG</i>：两关节机械臂，Actor 直接说使多大劲，沿着 Critic 那座山往上挪；和切成格子的 DQN、PPO 比。<em>第 15、21 讲，接在第9层后面。</em></span></a>
     <a href="branch-imitation.html"><b>支线</b><span><i>模仿学习和逆向 RL</i>：照抄老司机，走偏一点就越错越远，DAgger 怎么治；从园丁的脚印反推他在意什么，换张地图照样会走。<em>第 14 讲，接在第7层后面。</em></span></a>
-    <a href="branch-offline.html"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
+    <a href="branch-offline.html"><b>支线</b><span><i>离线强化学习：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
   </div>
 </div>
 </div></section>
@@ -290,7 +290,7 @@ const WALL=[...FEAT,...NETW,...RAT,...GRD];
 const GROUPS=['cor','cwall','env','pol',...WALL,'beads','kl'];
 const STEPS=[
 {t:'全程总览',all:1,hide:['cor','cwall',...GRD,'kl'],code:[],prefill:600,
- d:'第9层攒一段、学一次、扔掉，挺浪费；同一段多学几遍，又怕学过头。这一层两件事：一，旧数据的每一步乘上概率比 π新 / π旧，走法变了也还能用；二，用 KL 量新旧走法差多远，每次只许改这么多。按这个规矩走一步，就是 TRPO。环境、特征、Actor 和 Critic 都不换，每 128 步一批。',
+ d:'这一层两件事：一，旧数据的每一步乘上概率比 π新 / π旧，走法变了也还能用；二，用 KL 量新旧走法差多远，每次只许改这么多。按这个规矩走一步，就是 TRPO。每 128 步一批，图上画的是跑了 600 局以后的样子。',
  f:()=>['L = \\frac1n \\sum_t \\dfrac{\\pi_{\\text{新}}(a_t|s_t)}{\\pi_{\\text{旧}}(a_t|s_t)}\\,A_t','\\mathrm{KL}(\\pi_{\\text{旧}}\\,\\|\\,\\pi_{\\text{新}}) \\le \\delta','\\Delta W = \\sqrt{\\dfrac{2\\delta}{x^{\\top} F x}}\\;x,\\quad x = F^{-1} g'],
  fw:'第11层的 PPO 想的是同一件事，只是把“算 KL、解方程、来回查”换成一行裁剪。'},
 {t:'旧数据还能用吗：乘上概率比',show:['cor','cwall'],fo:['cor','cwall'],code:[],pw:1,
@@ -304,7 +304,7 @@ const STEPS=[
 {t:'反复学，会学过头',hide:['cor','cwall',...WALL,'beads'],fo:['env'],code:['gain'],fix:1,kw:2,kScan:40,ball:1,
  d:'乘了比值就能接着用，那同一批一直学下去行不行？看下面的图：按旧数据算，好处 L 一路往上涨；真的让小球按新走法去走，平均回报先从 −285 升到 −120 上下，十几遍以后掉头，第 40 遍是 −858，比没学之前差得多。旧数据只见过旧走法去过的地方，走法一变远，它算出来的好处就不作数了，跟走廊里 p = 0.9 是一个毛病。',
  f:()=>{const F=FX;return [`\\text{同一批学了 ${KI} 遍}`,`\\text{按旧数据算，}L\\text{ 涨了 }${live(F.L[KI],2)}`,`\\text{真的平均回报：}${live(JK[KI],0)}`]},
- fw:'第12层微调大模型也怕这个：模型一味讨好奖励模型，分数越来越高，话却越来越不像样。'},
+ fw:'第12层微调语言模型也怕这个：模型一味讨好奖励模型，分数越来越高，话却越来越不像样。'},
 {t:'KL：新旧走法差多远',show:['kl'],hide:['cor','cwall',...WALL,'beads'],fo:['env'],code:['kl'],fix:1,kw:3,kScan:40,
  d:'得有把尺子量“走法变了多少”。量参数没用：同样改一点，有的地方概率几乎不动，有的地方整个翻过来。所以直接量概率：在一个位置上拿新旧两列概率算 KL 散度，一样就是 0，差得越多越大；再在这一批走过的位置上取平均。石板上的柱子是每个位置的 KL。第 40 遍平均到了 2.0。TRPO 默认只许 0.01，照刚才那样反复学，第 2 遍就超了。',
  f:()=>{const F=FX;return ['\\mathrm{KL} = \\sum_a \\pi_{\\text{旧}}(a|s)\\,\\log\\dfrac{\\pi_{\\text{旧}}(a|s)}{\\pi_{\\text{新}}(a|s)}',`\\text{学了 ${KI} 遍，平均 KL} = ${live(F.KL[KI],3)}`]},
@@ -312,7 +312,7 @@ const STEPS=[
 {t:'自然梯度：同样的距离，挑最划算的方向',show:GRD,hide:['cor','cwall',...FEAT,...NETW,...RAT,'beads'],fo:['env','g0','g3','x0','x3'],code:['grad','F','cg'],fix:1,gw:1,
  d:'限了距离，往哪边走最划算？普通梯度 g 是“参数改一样多，好处涨得最多”的方向。改成“概率改一样多，好处涨得最多”，就是自然梯度 x = F⁻¹g，F 说的是朝各个方向改，KL 涨得多快（费舍尔矩阵）。上面一排是 g，下面一排是 x：常走的地方动一动就很花 KL，走得少的地方几乎不花，所以 x 把改动分到了更多地方。F 有 128 × 128 个数，不用写出来，用共轭梯度解 10 次就够。',
  f:()=>{const F=FX,a=F.nat,b=F.plain;return ['x = F^{-1} g,\\quad F = \\mathbb E\\big[(\\mathrm{diag}\\,\\pi - \\pi\\pi^{\\top})\\otimes \\varphi\\varphi^{\\top}\\big]',`\\text{同样 }\\delta = 0.01\\text{，好处涨了}`,`\\text{自然梯度 }${live(a.L,2)}\\text{，普通梯度 }${live(b.L,2)}`]},
- fw:'自然梯度在后面几层不再出现：参数多到几十亿，这一步太贵。第11层的 PPO 就是为了省掉它。'},
+ fw:'第 6 步就沿着 x 走一步，走多远由 δ 定。'},
 {t:'TRPO 走一步',hide:['cor','cwall',...WALL,'beads'],fo:['env'],code:['st','ls'],fix:1,dw:1,ball:1,
  d:'方向有了，走多远由 δ 定：步长 √(2δ / xᵀFx)，让 KL 大约等于 δ。这是照原地的弯曲程度估的，所以走完要查一遍：KL 真的没超、好处真的变大，才算数；不然退到 0.8 倍再查。拖动 δ 看这一步能走多远，石板上的柱子还是每个位置的 KL。单看这一步，δ 大一点涨得更多；可每一批都迈这么大，就会像第 3 步那样学过头（第三个小实验）。',
  f:()=>{const r=FX.tr[DI];return ['\\text{步长} = \\sqrt{2\\delta \\,/\\, x^{\\top} F x}',`\\delta = ${tx(DGRID[DI],3).replace(/0+$/,'').replace(/\\.$/,'')}:\\ \\ \\text{KL} = ${live(r.kl,4)}\\text{，好处 }+${live(r.L,2)}`,`\\text{真的平均回报：}${tx(JK[0],0)} \\to ${live(JD[DI],0)}`]},

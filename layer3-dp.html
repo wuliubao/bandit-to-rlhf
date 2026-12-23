@@ -98,7 +98,7 @@
     <div><b>贝尔曼方程</b><span>第4层的 TD 把“按 P 取平均”换成走一步的样本：目标 r + γV(s′)；第5层的 Q-learning 目标 r + γ·max Q(s′) 就是价值迭代那一行。</span></div>
     <div><b>Q(s, a)</b><span>这一层是按 P 算出来的；第5层起不知道 P，Q 只能边走边学，存成一张 Q 表。</span></div>
     <div><b>策略改进（取 argmax）</b><span>第5层的贪心、第7层 DQN 选动作都是这一步；第8层起换成按概率选。</span></div>
-    <div><b>评估和改进交替</b><span>第9层的 Actor-Critic 也是这样：评论家估价值，演员改策略，只是两边都只走一小步。</span></div>
+    <div><b>评估和改进交替</b><span>第9层的 Actor-Critic 也是这样：打分的（Critic）估价值，走路的（Actor）改策略，只是两边都只走一小步。</span></div>
     <div><b>一定要知道 P</b><span>这是动态规划最大的限制，第4层起就去掉它；支线 <a href="branch-mcts.html" style="color:inherit">MCTS</a> 只要一个能模拟的模型，往前搜几步。</span></div>
   </div>
 </div>
@@ -130,7 +130,7 @@
     <a href="branch-mcts.html"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯；井字棋里看树怎么长歪，再和它下四子棋。<em>第 04 讲，接在第3层后面。</em></span></a>
     <a href="branch-ddpg.html"><b>支线</b><span><i>连续动作：DDPG</i>：两关节机械臂，Actor 直接说使多大劲，沿着 Critic 那座山往上挪；和切成格子的 DQN、PPO 比。<em>第 15、21 讲，接在第9层后面。</em></span></a>
     <a href="branch-imitation.html"><b>支线</b><span><i>模仿学习和逆向 RL</i>：照抄老司机，走偏一点就越错越远，DAgger 怎么治；从园丁的脚印反推他在意什么，换张地图照样会走。<em>第 14 讲，接在第7层后面。</em></span></a>
-    <a href="branch-offline.html"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
+    <a href="branch-offline.html"><b>支线</b><span><i>离线强化学习：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
   </div>
 </div>
 </div></section>
@@ -216,7 +216,7 @@ const STEPS=[
 {t:'策略迭代：评估、改进，直到不变',fo:['env','Vk','Q','pw','Vn'],code:[13,16,17,18,20,22,23],method:'pi',run:'pi',inset:1,
  d:'评估到收敛，改进一次；再评估、再改进……直到改进的时候一格都不用改。从“随便走”开始，评估 43 轮改了 9 格，评估 20 轮改了 1 格，评估 8 轮又改了 1 格，第四次评估完就不变了。左上角每一根是一轮的变化，竖线是改进策略的时刻。',
  f:()=>['\\pi_0 \\to V^{\\pi_0} \\to \\pi_1 \\to V^{\\pi_1} \\to \\cdots \\to \\pi^*',`\\text{改进了 } ${ST.nImp} \\text{ 次，评估一共 } ${ST.k} \\text{ 轮}`,ST.changed===null?'\\text{还没改进}':`\\text{最近一次改了 } ${ST.changed} \\text{ 格}`],
- fw:'评估和改进交替，就是第9层 Actor-Critic 的骨架：评论家估价值，演员改策略，只是两边都只走一小步。'},
+ fw:'评估和改进交替，就是第9层 Actor-Critic 的骨架：一个管打分，一个管怎么走，轮着改。'},
 {t:'价值迭代：每格直接取最大',fo:['env','Vk','Q','pw','Vn'],code:[12,13,16,17,18,19,20],method:'vi',run:'vi',inset:1,
  d:'不必每次都评估到收敛：每格每一轮直接取四个 Q 里最大的那个，评估和改进合成一步。从全 0 开始，终点的 +1 一轮轮往外传，箭头也跟着变；16 轮就收敛，箭头和策略迭代的一样。课程第 01 讲的代码就是价值迭代。',
  f:()=>{const i=cfg.focus,q=qs(ST.V,i);return ['V_{k+1}(s) = \\max_a \\sum_{s\'} P\\,[\\,R + \\gamma V_k(s\')\\,]',`k = ${ST.k},\\quad \\max_s |V_{k+1} - V_k| = ${ST.d===null?'\\ldots':live(ST.d,5)}`,`\\max_a Q = ${live(Math.max(...q))}`]},

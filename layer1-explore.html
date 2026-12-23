@@ -33,7 +33,7 @@
 <body>
 <header class="band"><div class="in">
 <h1>第1层：更聪明的探索</h1>
-<p>还是第0层那 5 座岛、5 台老虎机。ε-贪心的毛病是乱试：已经很确定哪台最好了，还在随便挑。这一层换两种会“看情况试”的办法：UCB 给拉得少的机器加分，汤普森采样给每台机器一片信念，每轮从信念里抽一个数，最大的去拉。最后三种方法用同一串随机数各跑 200 次，比谁的后悔值涨得慢。</p>
+<p>第0层的 ε-贪心有个毛病：已经很确定哪台最好了，还在随便挑。能不能让“试”看情况来，没把握的多试，有把握了就停？还是那 5 座岛、5 台老虎机，这一层换两种办法：UCB 和汤普森采样，再用同一串随机数各跑 200 次，比谁的后悔值涨得慢。</p>
 </div></header>
 
 <section class="band main"><div class="in">
@@ -94,8 +94,8 @@
     <div><b>加分 c√(ln t / n)</b><span>支线 <a href="branch-mcts.html" style="color:inherit">MCTS</a> 用同一个式子挑往哪个分支搜：没怎么搜过的分支也给机会。</span></div>
     <div><b>信念分布</b><span>推荐和广告的冷启动（课程第 19、20 讲）常用汤普森采样：新商品没有数据，信念宽，自然会被试到。</span></div>
     <div><b>π 是一列概率</b><span>第8层起的 softmax 策略也是一列概率，只是直接算出来，不用先估每台值多少。</span></div>
-    <div><b>Q 和 n</b><span>第2层起变成每个状态、每个动作一个 Q(s, a)。</span></div>
-    <div><b>后悔值</b><span>汇总层用它把各种方法放到同一张图上比较。</span></div>
+    <div><b>Q 和 n</b><span>第3层起变成每个状态、每个动作一个 Q(s, a)。</span></div>
+    <div><b>后悔值</b><span>这套课里只有老虎机用它。从第2层起一步接一步，比的就换成每局的回报了。</span></div>
   </div>
 </div>
 </div>
@@ -126,7 +126,7 @@
     <a href="branch-mcts.html"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯；井字棋里看树怎么长歪，再和它下四子棋。<em>第 04 讲，接在第3层后面。</em></span></a>
     <a href="branch-ddpg.html"><b>支线</b><span><i>连续动作：DDPG</i>：两关节机械臂，Actor 直接说使多大劲，沿着 Critic 那座山往上挪；和切成格子的 DQN、PPO 比。<em>第 15、21 讲，接在第9层后面。</em></span></a>
     <a href="branch-imitation.html"><b>支线</b><span><i>模仿学习和逆向 RL</i>：照抄老司机，走偏一点就越错越远，DAgger 怎么治；从园丁的脚印反推他在意什么，换张地图照样会走。<em>第 14 讲，接在第7层后面。</em></span></a>
-    <a href="branch-offline.html"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
+    <a href="branch-offline.html"><b>支线</b><span><i>离线强化学习：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
   </div>
 </div>
 </div></section>
@@ -206,7 +206,7 @@ const GROUPS=[...COMMON,'B','U','bel','th','lnMQ','lnQpi','lnQU','lnBU','lnUpi',
 const A=()=>focus!==null?focus:RUN.last?RUN.last.a:RUN.best;
 const STEPS=[
 {t:'全程总览',all:1,code:[],
- d:'还是第0层那 5 台机器。ε-贪心的毛病是乱试：已经很确定了也还在随便挑。这一层换两种更聪明的试法：UCB 给拉得少的机器加分，汤普森采样给每台机器一片“信念”，每轮从信念里抽一个数，最大的去拉。最后三个一起比，看谁的后悔值涨得慢。',
+ d:'左边还是那 5 座岛，右边的计算换了挑机器的办法。UCB 给拉得少的机器加分，汤普森采样给每台机器一片“信念”，每轮从信念里抽一个数，最大的去拉。最后三个一起比，看谁的后悔值涨得慢。',
  f:()=>['\\text{ε-贪心：}\\ a = \\arg\\max_k Q_k\\ \\ (\\text{偶尔随便挑})','\\text{UCB：}\\ a = \\arg\\max_k \\big(Q_k + c\\sqrt{\\ln t \\,/\\, n_k}\\big)','\\text{汤普森：}\\ \\theta_k \\sim \\mathcal N(m_k,\\ s_k^2),\\ \\ a = \\arg\\max_k \\theta_k'],
  fw:'右边的「方法」可以随时切换；切换会用同一串随机数从头开始，比的只是方法本身。'},
 {t:'回顾：ε-贪心浪费在哪',method:'eps',show:COMMON,fl:['lnMQ','lnQpi'],fo:['env','Q','pi','loop'],code:[4,5],pull:1,

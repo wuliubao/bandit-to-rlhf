@@ -104,7 +104,7 @@ const G=[
   ['支线','MCTS：往前搜的一棵树','branch-mcts.html','有模型时往前搜：选择、扩展、模拟、回溯。井字棋里看树怎么长歪，再和它下一盘四子棋。接在第3层后面。','04'],
   ['支线','连续动作：DDPG','branch-ddpg.html','两关节机械臂：Actor 直接说使多大劲，沿着 Critic 那座山往上挪；和切成格子的 DQN、PPO 比，最后自己放目标。接在第9层后面。','15、21'],
   ['支线','模仿学习和逆向 RL','branch-imitation.html','照抄老司机，走偏一点就越错越远，DAgger 怎么治；从园丁的脚印反推他在意什么，换张地图照样会走。接在第7层后面。','14'],
-  ['支线','离线 RL：BCQ 和 CQL','branch-offline.html','只有两拨人的旧记录，不许再试。没人走过的方向，DQN 会猜得很高，一走就掉下去；BCQ 不许挑，CQL 把分压低，两拨人的路就接起来了。接在第7层后面。','16–18']]]
+  ['支线','离线强化学习：BCQ 和 CQL','branch-offline.html','只有两拨人的旧记录，不许再试。没人走过的方向，DQN 会猜得很高，一走就掉下去；BCQ 不许挑，CQL 把分压低，两拨人的路就接起来了。接在第7层后面。','16–18']]]
 ];
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 document.getElementById('rows').innerHTML=G.map(([h,k,L])=>`<h3>${h}</h3><div class="rows">`+L.map(([n,t,href,d,lec])=>{

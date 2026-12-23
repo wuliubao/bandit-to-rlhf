@@ -121,8 +121,8 @@
   <div class="parts">
     <div><b>神经网络算 Q</b><span>换成图像输入，前面加几层卷积，就是玩 Atari 的那个 DQN；第8层起不算 Q 了，直接算每个动作的概率；第12层的网络是 Transformer。</span></div>
     <div><b>反向传播 + Adam</b><span>以后每一层都这样改参数，变的只是损失函数：第8层是按回报加权的交叉熵，第11层是裁剪过的概率比。</span></div>
-    <div><b>经验回放</b><span>只有离策略的方法能这样复用旧经历。支线的<a href="branch-offline.html" style="color:inherit">离线 RL</a> 走到头：一条新经历都不收，只用一个固定的回放池学。</span></div>
-    <div><b>目标网络</b><span><a href="branch-ddpg.html" style="color:inherit">DDPG</a>（支线）把“隔一阵照抄”换成每步只往新网络挪一点点（软更新）。</span></div>
+    <div><b>经验回放</b><span>只有离策略的方法能这样复用旧经历。支线的<a href="branch-offline.html" style="color:inherit">离线强化学习</a>更彻底：一条新经历都不收，只用一个固定的回放池学。</span></div>
+    <div><b>目标网络</b><span><a href="branch-ddpg.html" style="color:inherit">DDPG</a>（支线）把“隔一阵照抄”换成每步只往新网络挪一点点（软更新），那一页把它叫作影子。</span></div>
     <div><b>Double 和 Dueling</b><span>Double DQN 用现在的网络挑下一步、用目标网络给这一步打分，治 max 带来的高估（第 7 步）；Dueling 把 Q 拆成 V(s) + A(s, a) 两个头，第9层还会用到这两个量。在这条石板路上各跑了 20 次，最后 100 局 −34 和 −30，和 DQN 的 −32 看不出差别。</span></div>
   </div>
 </div>
@@ -172,7 +172,7 @@
     <a href="branch-mcts.html"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯；井字棋里看树怎么长歪，再和它下四子棋。<em>第 04 讲，接在第3层后面。</em></span></a>
     <a href="branch-ddpg.html"><b>支线</b><span><i>连续动作：DDPG</i>：两关节机械臂，Actor 直接说使多大劲，沿着 Critic 那座山往上挪；和切成格子的 DQN、PPO 比。<em>第 15、21 讲，接在第9层后面。</em></span></a>
     <a href="branch-imitation.html"><b>支线</b><span><i>模仿学习和逆向 RL</i>：照抄老司机，走偏一点就越错越远，DAgger 怎么治；从园丁的脚印反推他在意什么，换张地图照样会走。<em>第 14 讲，接在第7层后面。</em></span></a>
-    <a href="branch-offline.html"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
+    <a href="branch-offline.html"><b>支线</b><span><i>离线强化学习：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
   </div>
 </div>
 </div></section>
@@ -304,15 +304,15 @@ const STEPS=[
 {t:'一步改两层：反向传播',show:['inT','hT','QT','lnB1','lnB2','lnEB','yB','dB','lnTy','lnQd','lnYd'],fo:['env','in','h','Q','inT','hT','QT','yB','dB'],code:[20,21,22,23],prefSteps:2000,step:3,mode:'naive',
  d:'先不加回放和目标网络，像第6层一样只学刚走的那一步：用同一张网络在 s′ 上算出四个 Q（下面那排），目标 y = r + max Q(s′, ·)，δ = y − Q(s, a)。损失 ½δ² 往回传：最后一层的改动是 δ 乘 h，和第6层的 δφ 一样；再往前，δ 乘上 W₂ 那一列，只传给亮着的隐藏单元，改它们的 W₁ 和 b₁。网络连特征一起改。实际每步的大小由 Adam 来调。',
  f:()=>{const x=lastRec&&lastRec.batch?lastRec.batch.s0:null;return ['\\delta = y - Q(s,a),\\quad L = \\tfrac12 \\delta^2','\\partial L/\\partial W_2[a] = -\\delta\\, h','\\partial L/\\partial h_j = -\\delta\\, W_2[a,j]\\ \\ (h_j > 0)',x?`\\delta = ${tx(x.y,2)} - ${par(x.q[x.a])} = ${live(x.d,2)}`:'\\text{池里攒够 500 步才开始学}']},
- fw:'这就是神经网络课里的反向传播：损失对每个参数求导，一层一层往回乘。第8层起换个损失，改法不变。'},
+ fw:'这就是反向传播：损失对每个参数求导，一层一层往回乘。第8层起换个损失，改法不变。'},
 {t:'经验回放：存起来，随机抽着学',show:['buf','batch'],fo:['env','in','h','Q','inT','hT','QT','yB','dB'],code:[5,15,17],prefSteps:2000,step:3,mode:'notarget',
  d:'只学刚走的那一步有两个毛病：连着几步的位置差不多，网络一会儿被这一片拉着走，一会儿被那一片拉着走；每条经历学一次就扔了。经验回放把每一步都存进池里（最多 10000 条，石板上的小点），每次随机抽 32 条一起学（亮点），δ 取平均。要紧的是随机：也学 32 条、但只拿最近走的，比不回放还差（第三个小实验）。Q-learning 是离策略的（第5层），旧经历照样能学。右边两张 4 × 8 是这一批的 32 个目标和 32 个 δ，网络那两排画的是其中第 1 条。',
  f:()=>{const b=lastRec&&lastRec.batch;return ['L = \\frac{1}{32} \\sum_{k=1}^{32} \\tfrac12\\,\\delta_k^2',`\\text{池里 ${LN.D.length} 条}${b&&b.idx.length>1?`\\text{，这一批 } |\\delta| \\text{ 平均 } ${tx(b.ds.reduce((s,v)=>s+Math.abs(v),0)/b.ds.length,2)}`:''}`]},
- fw:'回放池是离线 RL（支线）的起点：要是一条新经历都不收，只靠池里的旧数据，会怎样？'},
-{t:'目标网络：别追自己的影子',fo:['env','in','h','Q','inT','hT','QT','yB','dB'],code:[4,20,24],prefSteps:2000,step:3,mode:'dqn',tri:1,
- d:'目标 y 里也有 Q。网络一改，目标跟着变，像追自己的影子。三样东西凑在一起，Q 值可能越追越远、最后炸掉，叫“致命三要素”：自举（目标里用自己的估计）、离策略（学的不是正在走的走法，池里的旧经历更是）、函数近似（改一处，别处跟着动）。DQN 三样都有，哪样也舍不得丢，就用目标网络来压：它是网络的一份旧拷贝 θ⁻（下面那排），只用来算目标，每 200 步才照抄一次现在的网络。目标在 200 步里是定的，学起来就稳了；关掉它，20 次里炸了 5 次（第一个小实验）。',
+ fw:'回放池是离线强化学习（支线）的起点：要是一条新经历都不收，只靠池里的旧数据，会怎样？'},
+{t:'目标网络：别追自己的尾巴',fo:['env','in','h','Q','inT','hT','QT','yB','dB'],code:[4,20,24],prefSteps:2000,step:3,mode:'dqn',tri:1,
+ d:'目标 y 里也有 Q。网络一改，目标跟着变，像追自己的尾巴。三样东西凑在一起，Q 值可能越追越远、最后炸掉，叫“致命三要素”：自举（目标里用自己的估计）、离策略（学的不是正在走的走法，池里的旧经历更是）、函数近似（改一处，别处跟着动）。DQN 三样都有，哪样也舍不得丢，就用目标网络来压：它是网络的一份旧拷贝 θ⁻（下面那排），只用来算目标，每 200 步才照抄一次现在的网络。目标在 200 步里是定的，学起来就稳了；关掉它，20 次里炸了 5 次（第一个小实验）。',
  f:()=>{const k=SYNC-LN.steps%SYNC;return ['y = r + \\gamma \\max_{a\'} Q_{\\theta^-}(s\',a\')',`\\theta^- \\leftarrow \\theta\\ \\ \\text{每 200 步一次，还有 } ${live(k,0)} \\text{ 步}`]},
- fw:'第6层讲“这些零件后面去哪了”时说目标像追自己的影子，在这里真的会炸。支线的 DDPG 把照抄换成每步往新网络挪一点点。'},
+ fw:'第6层讲“这些零件后面去哪了”时说目标像追自己的尾巴，在这里真的会炸。支线的 DDPG 把照抄换成每步往新网络挪一点点。'},
 {t:'跑 300 局：和第6层比',show:['paths'],hide:[...CALC,'lines'],fo:['env'],code:[9],run:300,inset:1,
  d:'从头跑 300 局。左上角细线是这一次，粗线是 20 次平均，紫线是第6层手挑特征的线性近似（σ = 0.6）。学到最后两边差不多，学完只按箭头走也都很少掉下去；可 DQN 前期慢得多：网络从随机权重开始，要先攒 500 步，前几十局常常走满 500 步。网络省掉的是挑特征的人工，代价是要更多经历。',
  f:()=>{const m=PRE[modeKey()],l=PRE.lin,a=v=>v.slice(-100).reduce((x,y)=>x+y,0)/100,e=v=>v.slice(0,50).reduce((x,y)=>x+y,0)/50;

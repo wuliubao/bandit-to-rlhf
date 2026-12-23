@@ -118,7 +118,7 @@
 <div>
   <h2>这些零件从哪来</h2>
   <div class="parts">
-    <div><b>回放池和影子网络</b><span>第7层的 DQN 原样搬来，只是池子不再往里放新东西。</span></div>
+    <div><b>回放池和目标网络</b><span>第7层的 DQN 原样搬来，只是池子不再往里放新东西。</span></div>
     <div><b>离策略</b><span>第5层说过，Q-learning 能拿别人的经历来学。学得动，不等于没见过的动作也猜得准。</span></div>
     <div><b>照抄</b><span>支线 模仿学习的第一招。BCQ 拿它来划掉方向，CQL 把它的损失加进来。</span></div>
     <div><b>第10层的旧数据</b><span>TRPO 只许新策略离旧策略一小步，怕的也是旧数据里没有的动作。</span></div>
@@ -160,7 +160,7 @@
     <a href="branch-mcts.html"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯；井字棋里看树怎么长歪，再和它下四子棋。<em>第 04 讲，接在第3层后面。</em></span></a>
     <a href="branch-ddpg.html"><b>支线</b><span><i>连续动作：DDPG</i>：两关节机械臂，Actor 直接说使多大劲，沿着 Critic 那座山往上挪；和切成格子的 DQN、PPO 比。<em>第 15、21 讲，接在第9层后面。</em></span></a>
     <a href="branch-imitation.html"><b>支线</b><span><i>模仿学习和逆向 RL</i>：照抄老司机，走偏一点就越错越远，DAgger 怎么治；从园丁的脚印反推他在意什么，换张地图照样会走。<em>第 14 讲，接在第7层后面。</em></span></a>
-    <p class="here"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了（这一页）。<em>第 16–18 讲，接在第7层后面。</em></span></p>
+    <p class="here"><b>支线</b><span><i>离线强化学习：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了（这一页）。<em>第 16–18 讲，接在第7层后面。</em></span></p>
   </div>
 </div>
 </div></section>
@@ -294,7 +294,7 @@ const STEPS=[
 {t:'多出来的分从哪来',on:['road','rose','slab'],fo:['low'],kind:'why',
  d:'白圈里是球掉下去之前站的地方。圆台上是它往八个方向各猜几分：橙色的方向，附近没有一个人走过，网络只能瞎猜，有高有低。偏偏算目标的时候要取最大，挑中的常常就是猜高了的那个。能试的话，走过去掉一次，就知道猜错了；现在不许试，错的分当成真的，一步步往前传，每传一轮又挑一次最大的，越滚越高，连走过的方向也被带着虚高。左边是 8 条旧记录，看挑中的格子有几个是橙的。',
  f:()=>{const c=now();return ['\\max_{a\'}\\text{ 专挑猜高了的，哪怕没人走过}',...(c?[`\\text{挑中没人走过的：}${live(freshOf(c)*100,0)}\\%`]:[])]},
- fw:'第7层说过取最大会偏高。那时多攒几条新数据就能压下去，现在压不下去，得另想办法：要么不许挑，要么把分压低。'},
+ fw:'第7层的小算例里看过：取最大会偏高，每个方向多试几次，就偏得少。现在不许再试，得另想办法：要么不许挑，要么把分压低。'},
 {t:'BCQ：没人走过的，不许挑',on:['road','rose','slab'],fo:['low'],kind:'bcq',
  d:'第一种办法是限制动作。先请出第 2 步那张照抄的网络，它知道在每个位置，人们会往哪走。一个方向的概率要是不到最大那个的 τ 倍，就划掉，不许挑；算目标时不许，真走的时候也不许。圆台上打叉的就是划掉的，剩下的方向里挑分最高的。分不再乱涨，从西门出发，走到路口，它转向了东塔。',
  f:()=>['y=r+\\gamma\\max_{a\':\\;G(a\'|s\')\\ge\\tau\\max G}Q\'(s\',a\')',`\\tau=${live(TAU,2)}`],
@@ -308,7 +308,7 @@ const STEPS=[
  f:()=>['10\\,\\to\\,Q(\\text{东塔边})\\,\\to\\,Q(\\text{路口})\\,\\to\\,Q(\\text{西门})','Q(s)\\leftarrow 0.95\\,Q(s\')'],
  fw:'两个旋钮都是一头连着 DQN，一头连着照抄：信自己猜的分，还是信别人走过的路。'},
 {t:'换一堆记录试试',on:['road'],fo:['high'],kind:'free',
- d:'旧记录、学法、旋钮都可以换，按“开始学”，十秒左右学完，自动从两个门口各走 50 趟。可以先猜再试：全是高手的记录，该用哪一种？记录只剩 20 趟呢？全是乱走的呢？点石板可以让球从那里出发。',
+ d:'旧记录、学法、旋钮都可以换，按「开始学」，十秒左右学完，自动从两个门口各走 50 趟。可以先猜再试：全是高手的记录，该用哪一种？记录只剩 20 趟呢？全是乱走的呢？点石板可以让球从那里出发。',
  f:()=>FREE==='bcq'?['G(a|s)\\ge\\tau\\max_b G(b|s)',`\\tau=${live(TAU,2)}`]:FREE==='cql'?['L=\\tfrac12(Q-y)^2+\\alpha\\,(\\log\\sum e^{Q}-Q)',`\\alpha=${live(ALPHA,2)}`]:FREE==='dqn'?['y=r+\\gamma\\max_{a\'}Q\'(s\',a\')']:['\\min\\;-\\log G(a\\mid s)'],
  fw:'强化学习这条线到这里全部走完。第13层的 DPO 也是只看现成的数据，也有同样的毛病：没见过的回答，分是瞎猜的。'}
 ];
@@ -364,7 +364,7 @@ function drawCql(){curveTo('#cqS',cvNow(),MT,OFF_DATA.curves['two/1/dqn']);knob(
 function drawRace(){const m=STA.main;put('#rcS',4*34+2,WID.map((w,i)=>wsBars(i*34,WAYN[i],[m[w].w.t,m[w].s.t],WCOL[i],true)).join(''));const K=['two','few','x','r'];put('#rcT',4*26+22,WAYN.map((n,i)=>T(132+i*49,12,i===1?'DQN':n,{a:'middle',s:11,c:WCOL[i],b:1})).join('')+K.map((k,j)=>T(0,33+j*26,KN[k],{s:11,c:'#CBD5E1'})+WID.map((w,i)=>T(132+i*49,33+j*26,pct(STA.data[k][w][0]),{a:'middle',c:'#E2E8F0'})).join('')).join(''))}
 /* 第 8 步：试过的几种 */
 function drawFree(){
-  const c=now(),H=HIST.slice(-5);let h=T(0,12,'试过的')+T(238,12,'西门',{a:'middle',s:11})+T(284,12,'南码头',{a:'middle',s:11});if(!H.length)h+=T(0,36,'还没有，按“开始学”',{c:'#64748B'});
+  const c=now(),H=HIST.slice(-5);let h=T(0,12,'试过的')+T(238,12,'西门',{a:'middle',s:11})+T(284,12,'南码头',{a:'middle',s:11});if(!H.length)h+=T(0,36,'还没有，按「开始学」',{c:'#64748B'});
   H.forEach((r,i)=>{const y=20+i*32;h+=T(0,y+13,r.name,{c:r.c,b:1})+T(0,y+26,r.data,{s:10,c:'#64748B'})+T(238,y+18,pct(r.w),{a:'middle',c:'#E2E8F0'})+T(284,y+18,pct(r.s),{a:'middle',c:'#E2E8F0'})});put('#frS',Math.max(48,24+H.length*32),h);
   $('#frN').textContent=c&&c.way!=='copy'&&!JOB?`从两个门口各走 50 趟，几成到东塔。这张网络给西门猜 ${fmt(guessAt(c,WEST),1)} 分，知道规则的话最多 ${fmt(Math.max(...trueQ(WEST)),1)} 分。`:'从两个门口各走 50 趟，几成到东塔。';
 }

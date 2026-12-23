@@ -111,9 +111,9 @@
 <div>
   <h2>这些零件后面去哪了</h2>
   <div class="parts">
-    <div><b>V(s) 当基线</b><span>第12层用 PPO 训练大模型时，也带着一个价值模型给每个字打分。第13层的 GRPO 把它省掉，改用同一个问题的一组回答取平均。</span></div>
+    <div><b>V(s) 当基线</b><span>第12层用 PPO 改写诗的模型时，也带着一个 Critic 给每个字打分。第13层的 GRPO 把它省掉，改用同一个问题的一组回答取平均。</span></div>
     <div><b>TD 误差当优势</b><span>第11层的 PPO 照样用它来推 Actor，只是再乘一个裁剪过的概率比。</span></div>
-    <div><b>GAE 的 λ</b><span>第11、12层算优势用的都是它，λ 常取 0.95。大模型的回答要写完才有分数，λ 把这个分数往前面的字上摊。</span></div>
+    <div><b>GAE 的 λ</b><span>第11、12层算优势用的都是它，λ 取 0.9 和 0.95。大模型的回答要写完才有分数，λ 把这个分数往前面的字上摊。</span></div>
     <div><b>攒一段学一次就扔</b><span>这一段是按旧的概率走出来的，学完就过时了。第10层用概率比把它修正过来，第11层一段数据学好几遍。</span></div>
     <div><b>Actor 和 Critic</b><span>支线的 <a href="branch-ddpg.html" style="color:inherit">DDPG</a> 也是这两个角色，动作换成连续的，Critic 换成给动作打分的 Q(s, a)。</span></div>
   </div>
@@ -146,7 +146,7 @@
     <a href="branch-mcts.html"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯；井字棋里看树怎么长歪，再和它下四子棋。<em>第 04 讲，接在第3层后面。</em></span></a>
     <a href="branch-ddpg.html"><b>支线</b><span><i>连续动作：DDPG</i>：两关节机械臂，Actor 直接说使多大劲，沿着 Critic 那座山往上挪；和切成格子的 DQN、PPO 比。<em>第 15、21 讲，接在第9层后面。</em></span></a>
     <a href="branch-imitation.html"><b>支线</b><span><i>模仿学习和逆向 RL</i>：照抄老司机，走偏一点就越错越远，DAgger 怎么治；从园丁的脚印反推他在意什么，换张地图照样会走。<em>第 14 讲，接在第7层后面。</em></span></a>
-    <a href="branch-offline.html"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
+    <a href="branch-offline.html"><b>支线</b><span><i>离线强化学习：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
   </div>
 </div>
 </div></section>
@@ -270,11 +270,11 @@ const STEPS=[
 {t:'全程总览',all:1,code:[],prefill:600,
  d:'第8层的 W 留着，叫 Actor，管怎么走。多加一行 32 个数 w，叫 Critic，管打分：V(s) = w·φ(s)，估从这里走下去平均能拿多少。每走一步，拿“实际拿到的加上对下一格的估计”减去“原来的估计”，就是优势 A：比预想的好，做过的动作往上推；比预想的差，往下压。不用等一局走完，每 32 步就学一次。',
  f:()=>['\\delta_t = r_t + V(s_{t+1}) - V(s_t)','A_t = \\delta_t + \\lambda\\,A_{t+1}','\\Delta W \\propto A\\,(e_a - \\pi)\\,\\varphi^{\\top},\\quad \\Delta w \\propto A\\,\\varphi'],
- fw:'第11层的 PPO 就是这一套，再把每次能改多少管住；第12层的 RLHF 用 PPO 来训练大模型。'},
+ fw:'第11层的 PPO 就是这一套，再把每次能改多少管住；第12层的 RLHF 用它来改语言模型。'},
 {t:'平均水平，要看在哪儿',show:['env','F','beads'],fo:['env'],code:[],fresh:1,prefill:25,ep:1,tw:1,bw:1,
  d:'第8层先减去一个平均水平，学得快了一倍多。可平均水平不该到处一样：从起点走到终点要十几步，站在终点门口一两步就到。所以让它跟着位置走：V(s) 是从 s 出发、照现在的走法平均能拿多少，就是第2层的价值，石板上的细柱画的就是它。减掉以后剩下的 G − V(s) 叫优势 A。这一局中途掉过一次悬崖，按下面三个按钮对比：减去到处一样的平均，掉下去以后的步全变蓝，好像走得特别好，其实只是平常地走到了终点；减去 V(s)，它们就几乎没有高度了。',
  f:()=>{const e=ep()&&look();if(!e)return ['A_t = G_t - V(s_t)'];return ['A_t = G_t - V(s_t)',bwKey==='V'?`A_{${T+1}} = ${tx(e.G[T],0)} - ${par0(e.V[T])} = ${live(e.AV[T],0)}`:bwKey==='avg'?`G_{${T+1}} - \\bar G = ${tx(e.G[T],0)} - ${par0(e.m)} = ${live(e.avg[T],0)}`:`G_{${T+1}} = ${live(e.G[T],0)}`]},
- fw:'优势也可以写成 A = Q − V，就是第7层 Dueling 拆开的那两个量。第13层的 GRPO 不要价值网络，拿同一个问题的一组回答取平均来当基线。'},
+ fw:'优势也可以写成 A = Q − V，就是第7层 Dueling 拆开的那两个量。第13层的 GRPO 不要 Critic，拿同一个问题的一组回答取平均来当基线。'},
 {t:'Critic：V(s) = w·φ(s)',show:[...FEAT,...CRI],hide:['beads'],fo:['env','phi','wv','V0'],code:[3,22],prefill:26,tw:1,t0:0,scan:4.5,
  d:'V(s) 也得学。给它一行 32 个数 w，和第6层的 W 一行一个样，跟 φ(s) 点乘就是 V(s)。学法是第4层的 TD：走一步到 s′，r + V(s′) 是对 V(s) 的一个新估计，V(s) 往那边挪一点，也就是 w 加上“差多少”乘 φ(s)。走过的地方一点点估准，旁边的位置也跟着准。Actor 管怎么走，Critic 管打分，看的是同一套特征。拖动滑块，看这一局每一步的 V(s)。',
  f:()=>{const e=ep()&&look();return ['V(s) = w^{\\top}\\varphi(s)','w \\leftarrow w + \\alpha\\,\\big(r + V(s\') - V(s)\\big)\\,\\varphi(s)',e?`V(s_{${T+1}}) = ${live(e.V[T],1)}`:'']},

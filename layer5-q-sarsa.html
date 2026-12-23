@@ -38,7 +38,7 @@
 <body>
 <header class="band"><div class="in">
 <h1>第5层：边走边学怎么走</h1>
-<p>第4层的箭头是第3层算好给的，小球只学价值。这一层箭头也得自己学：每块石板存四个 Q，分别是往四个方向走的价值，箭头指向最好的那个；小球用 ε-贪心边走边试，每走一步用 TD 改一个 Q。目标怎么凑有两种：Q-learning 取下一格最大的 Q，SARSA 用下一步真正要做的那个动作的 Q。在悬崖边的石板路上，就差这一项，两种学法学出了两条不同的路。</p>
+<p>第4层的小球只会给别人定好的走法打分，箭头是第3层给的。这一层箭头也得自己学：边走边试，边试边改。学法有两种，Q-learning 和 SARSA，更新那一行只差一项，在悬崖边的石板路上却学出了两条不同的路。</p>
 </div></header>
 
 <section class="band main"><div class="in">
@@ -96,7 +96,7 @@
   <div class="parts">
     <div><b>Q 表</b><span>第6层位置变成实数、表存不下，就用 Wφ(s) 一次算出四个 Q；第7层换成神经网络。</span></div>
     <div><b>Q-learning 的目标 r + γ·max Q(s′, a′)</b><span>第7层 DQN 原样用它，只是 max 那一项换成目标网络来算；Double DQN 再把选动作和估值分开，治 max 带来的高估（为什么会高估，第7层第 7 步有个小算例）。</span></div>
-    <div><b>离策略（off-policy）</b><span>Q-learning 学的不是自己正在走的策略，所以旧经历也能拿来学：第7层的经验回放、支线的<a href="branch-offline.html" style="color:inherit">离线 RL</a> 都靠这一点。</span></div>
+    <div><b>离策略（off-policy）</b><span>Q-learning 学的不是自己正在走的策略，所以旧经历也能拿来学：第7层的经验回放、支线的<a href="branch-offline.html" style="color:inherit">离线强化学习</a> 都靠这一点。</span></div>
     <div><b>同策略（on-policy）</b><span>SARSA 学的就是自己正在走的策略；第8层起的策略梯度、第11层的 PPO 也是同策略，第10层用重要性采样把旧数据借来用。</span></div>
     <div><b>ε-贪心</b><span>第7层 DQN 还靠它探索；第8层起策略直接给出每个动作的概率，探索写在概率里。</span></div>
   </div>
@@ -129,7 +129,7 @@
     <a href="branch-mcts.html"><b>支线</b><span><i>MCTS</i>：有模型时往前搜：选择、扩展、模拟、回溯；井字棋里看树怎么长歪，再和它下四子棋。<em>第 04 讲，接在第3层后面。</em></span></a>
     <a href="branch-ddpg.html"><b>支线</b><span><i>连续动作：DDPG</i>：两关节机械臂，Actor 直接说使多大劲，沿着 Critic 那座山往上挪；和切成格子的 DQN、PPO 比。<em>第 15、21 讲，接在第9层后面。</em></span></a>
     <a href="branch-imitation.html"><b>支线</b><span><i>模仿学习和逆向 RL</i>：照抄老司机，走偏一点就越错越远，DAgger 怎么治；从园丁的脚印反推他在意什么，换张地图照样会走。<em>第 14 讲，接在第7层后面。</em></span></a>
-    <a href="branch-offline.html"><b>支线</b><span><i>离线 RL：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
+    <a href="branch-offline.html"><b>支线</b><span><i>离线强化学习：BCQ 和 CQL</i>：只有旧记录，不许再试；没人走过的方向，要么不许挑，要么把分压低，两拨人的路就接起来了。<em>第 16–18 讲，接在第7层后面。</em></span></a>
   </div>
 </div>
 </div></section>
@@ -231,7 +231,7 @@ const STEPS=[
 {t:'同策略和离策略',hide:CALC,fo:['env'],code:[1],inset:1,prefill:500,
  d:'Q-learning 用来走路的策略（ε-贪心）和它学的策略（贪心）不是同一个，叫离策略（off-policy）；SARSA 学的就是自己正在走的那个，叫同策略（on-policy）。所以 Q-learning 学出最短的路，边试边走时却吃亏；SARSA 把自己的乱走算了进去，选了稳的路。按「不探索走一遍」，看关掉探索以后两种学法各走多远；把 ε 调小，两条路会靠拢（第一个小实验）。',
  f:()=>['\\text{离策略：学的是贪心策略，走的是 } \\varepsilon\\text{-贪心}','\\text{同策略：学的和走的都是 } \\varepsilon\\text{-贪心}',`\\varepsilon = ${live(cfg.eps)}`],
- fw:'离策略意味着旧经历、别人的经历也能拿来学：第7层的经验回放、支线的离线 RL 都建立在这一点上。'}
+ fw:'离策略意味着旧经历、别人的经历也能拿来学：第7层的经验回放、支线的离线强化学习都建立在这一点上。'}
 ];
 const introOf=gid=>STEPS.findIndex(st=>(st.show||[]).includes(gid));
 const onAt=(gid,i)=>!!STEPS[i].all||(introOf(gid)>0&&introOf(gid)<=i&&!(STEPS[i].hide||[]).includes(gid));
